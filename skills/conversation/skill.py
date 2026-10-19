@@ -133,10 +133,12 @@ async def _safe_extract_topic(query: str, answer: str) -> None:
 			pydantic_model=_TopicResponse,
 			max_tokens=50,
 		)
-		_current_topic = result.topic or None
-		logger.debug(f"[chat] topic='{_current_topic}'")
-		from utils.session_service import update_session_topic
-		asyncio.ensure_future(update_session_topic(_current_topic))
+		if result.topic:
+			_current_topic = result.topic
+			logger.debug(f"[chat] topic='{_current_topic}'")
+			from utils.session_service import update_session_topic
+			asyncio.ensure_future(update_session_topic(_current_topic))
+		# else: no named entity in this exchange — keep previous topic so follow-ups resolve correctly
 	except Exception as e:
 		logger.warning(f"[chat] topic extraction failed ({e}), keeping previous topic")
 
