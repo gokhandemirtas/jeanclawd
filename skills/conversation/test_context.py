@@ -70,11 +70,34 @@ class ConversationContextTests(unittest.TestCase):
         self.assertIn("Burzum and Mayhem", context)
         self.assertNotIn("Private detail", context)
 
-    def test_possessive_contraction_is_recognized_as_followup(self) -> None:
-        """A common "it's" typo must still resolve to the active topic."""
-        self.assertTrue(
-            skill._is_followup("what are it's commonalities with black metal?")
-        )
+    def test_resolve_query_maps_character_followup_to_show(self) -> None:
+        """When the conversation is about a TV show and the topic anchor drifted
+        to a character, 'find similar shows' must resolve to the show, not the character."""
+        skill._current_topic = "Alana Hayes"
+        skill.append_to_history("tell me about Seal Team", "Seal Team is a military drama...")
+        skill.append_to_history("the show killed off Alana Hayes", "Yes, Alana Hayes was written out...")
+
+        rewritten_holder = {}
+
+        async def fake_invoke(messages):
+            # Verify history is passed; return the correctly reasoned query.
+            user_msg = messages[-1].content
+            assert "Seal Team" in user_msg, "History must be included in the prompt"
+            response = MagicMock()
+            response.content = "find TV shows similar to Seal Team"
+            rewritten_holder["result"] = response.content
+            return response
+
+        env = {"MODEL_GENERALIST": "stub-model"}
+        with patch.dict("os.environ", env):
+            mock_llm = MagicMock()
+            mock_llm.ainvoke = fake_invoke
+            with patch("skills.conversation.skill._get_llm", return_value=mock_llm):
+                result = asyncio.get_event_loop().run_until_complete(
+                    skill.resolve_query("can you find more shows like this ?")
+                )
+
+        self.assertEqual(result, "find TV shows similar to Seal Team")
 
 
 class TopicAnchoringTests(unittest.TestCase):

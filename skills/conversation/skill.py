@@ -29,8 +29,11 @@ def _strip_think(text: str) -> str:
 		text = text.rsplit("<|message|>", 1)[-1]
 	# Remove any remaining <|token|> special tokens
 	text = re.sub(r"<\|[^|]+\|>", "", text)
-	# Remove <think>...</think> blocks
+	# Remove <think>...</think> blocks, and handle models that emit </think>
+	# without an opening tag (e.g. Nemotron) — strip everything up to </think>.
 	text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL)
+	if "</think>" in text:
+		text = text.split("</think>", 1)[-1]
 	return text.strip()
 
 
@@ -209,144 +212,69 @@ def consume_pending_intent() -> str | None:
 	return val
 
 
-_PURE_PRONOUN_WORDS = frozenset(
-	{
-		"it",
-		"its",
-		"it's",  # Common spoken/transcribed typo for possessive "its"
-		"that",
-		"this",
-		"them",
-		"those",
-		"they",
-		"their",
-		"same",
-		"one",
-		"ones",
-		"there",
-		"here",
-		"him",
-		"her",
-		"he",
-		"she",
-	}
+
+
+_RESOLVE_SYSTEM = (
+	"You are a query resolver. Rewrite the follow-up into a fully self-contained query "
+	"by reasoning about what the user is actually asking in context.\n\n"
+	"Step 1 — identify the category the user is asking about.\n"
+	"  Examples: 'similar shows' → category is TV show; 'similar bands' → category is music band; "
+	"'similar movies' → category is film; 'similar companies' → category is company.\n\n"
+	"Step 2 — find the entity in the conversation history that matches that category.\n"
+	"  The topic anchor is the last entity discussed — but it may be a sub-entity (a character, "
+	"a band member, a CEO, an episode). If the anchor's type does NOT match the category the user "
+	"is asking about, look back in the conversation for the entity that does.\n"
+	"  Examples:\n"
+	"  - anchor=Alana Hayes (character), user asks 'similar shows' → look back → show=Seal Team → use Seal Team\n"
+	"  - anchor=James Hetfield (person), user asks 'similar bands' → look back → band=Metallica → use Metallica\n"
+	"  - anchor=Pepper Potts (character), user asks 'similar movies' → look back → film=Iron Man → use Iron Man\n"
+	"  - anchor=Dom Cobb (character), user asks 'similar films' → look back → film=Inception → use Inception\n"
+	"  - anchor=Elon Musk (person), user asks 'similar companies' → look back → company=Tesla → use Tesla\n\n"
+	"Step 3 — rewrite the follow-up using the correctly matched entity.\n"
+	"  Replace pronouns and demonstratives (it, its, this, these, those, them, that, they, there) "
+	"with the entity identified in Step 2.\n"
+	"  Treat 'it's' before a noun as the possessive 'its'.\n\n"
+	"Additional rules:\n"
+	"- If the follow-up introduces a NEW subject (e.g. 'it's this AI that...'), return UNCHANGED.\n"
+	"- If the follow-up is a self-contained command (e.g. 'lights on', 'set a timer'), return UNCHANGED.\n"
+	"- When in doubt, return the follow-up UNCHANGED. False negatives are better than false positives.\n"
+	"- Do NOT rephrase. Return only the rewritten query — nothing else."
 )
-
-# Demonstratives that modify a noun ("this dish", "that recipe") always need
-# context resolution — stateless downstream skills can't resolve them otherwise.
-_DEMONSTRATIVES = frozenset({"this", "that", "these", "those"})
-
-# Words that imply "similar/related to X" where X must come from context.
-_IMPLICIT_REFERENCE_WORDS = frozenset(
-	{"similar", "related", "like", "alike", "comparable"}
-)
-
-# Phrases where the user redirects to a skill/tool without restating the topic.
-# These always need context expansion regardless of length.
-_SKILL_REDIRECT_PHRASES = (
-	"use it",
-	"search it",
-	"look it up",
-	"google it",
-	"find it",
-	"use the search",
-	"use search",
-	"use your search",
-	"you have a search",
-)
-
-
-def _is_followup(text: str) -> bool:
-	"""Only rewrite queries that clearly reference the current topic.
-
-	Short imperative commands (e.g. 'lights on', 'play music', 'set a 5 min timer')
-	are self-contained and must NOT have the current topic injected — that causes
-	bleed (e.g. 'lights on' + topic 'Microsoft' → 'Microsoft lights on').
-
-	Longer queries go to the router as-is — it has full history and handles
-	context without needing a rewrite. Over-aggressive rewriting causes topic
-	bleed (e.g. 'about its history' → 'about Microsoft stock price's history').
-	"""
-	words = text.lower().split()
-	# A self-contained shopping/list request must not inherit the previous topic.
-	# The item list and vendor constraints are the subject, even when it says
-	# "these parts" or "the following items".
-	if ("\n-" in text or "\n*" in text or "\n•" in text) and any(
-		word in text.lower()
-		for word in ("link", "buy", "amazon", "ebay", "ali express", "aliexpress")
-	):
-		return False
-	# Demonstrative pronouns ("this dish", "that recipe") reference context when the
-	# query is short. Long queries use demonstratives as predicate determiners ("it's
-	# this AI that...") and are self-contained — don't inject topic bleed into them.
-	if len(words) <= 8 and any(w in _DEMONSTRATIVES for w in words):
-		return True
-	# "similar", "related", etc. imply "similar to X" where X is always the current topic.
-	if any(w in _IMPLICIT_REFERENCE_WORDS for w in words):
-		return True
-	# Skill-redirect phrases ("use it", "look it up", "you have a search skill") always
-	# reference the current topic — expand regardless of length.
-	lowered = text.lower()
-	if any(phrase in lowered for phrase in _SKILL_REDIRECT_PHRASES):
-		return True
-	# Short queries with pronouns that reference the topic ("who made it",
-	# "what's its price"). Treat the common "it's" spelling as possessive in
-	# this context too; otherwise a follow-up such as "what are it's commonalities
-	# with black metal?" is incorrectly treated as a standalone question.
-	# Short imperative commands (no pronouns) are self-contained
-	# and must pass through unchanged.
-	if (
-		len(words) <= 12
-		and any(w in {"its", "it's"} for w in words)
-		and re.match(
-			r"^(?:what|who|where|when|why|how|which|can|could|tell|explain)\b",
-			lowered,
-		)
-	):
-		return True
-	if len(words) <= 3 and any(w in _PURE_PRONOUN_WORDS for w in words):
-		return True
-	# Only rewrite if the query is mostly pronouns with little other content
-	non_pronoun = [w for w in words if w not in _PURE_PRONOUN_WORDS]
-	if len(non_pronoun) <= 2 and any(w in _PURE_PRONOUN_WORDS for w in words):
-		return True
-	# Definite references like "the lyrics", "the recipe", "the album" almost
-	# always point back to a prior context (e.g. "find the lyrics", "play the
-	# album", "tell me the story"). Self-contained cases like "what's the weather"
-	# or "set the timer" are protected by the rewrite prompt, which returns them
-	# unchanged when no clear reference to the topic exists.
-	if len(words) <= 12 and re.search(r"\bthe\s+\w+", text.lower()):
-		return True
-	return False
 
 
 async def resolve_query(user_input: str) -> str:
 	"""Rewrite a follow-up query into a standalone question using the current topic.
 
-	Returns the original query unchanged when no topic is active or the query
-	is clearly self-contained — so the happy path costs nothing.
+	Always runs the LLM when a topic is active — the LLM returns the query
+	unchanged when it's self-contained, so no regex pre-filter is needed.
+	Returns the original query unchanged when no topic is active.
 	"""
-	# Explicit skill prefixes are commands, not conversational follow-ups.
 	if user_input.strip().lower().startswith("sear:"):
 		return user_input
-	if not _current_topic or not _is_followup(user_input):
+	if not _current_topic:
 		return user_input
-	llm = _get_llm(temperature=0.1, max_tokens=60)
+	# Shopping list with explicit item formatting is always self-contained.
+	if ("\n-" in user_input or "\n*" in user_input or "\n•" in user_input) and any(
+		w in user_input.lower() for w in ("link", "buy", "amazon", "ebay", "aliexpress")
+	):
+		return user_input
+
+	history_pairs = get_recent_history(n=5)
+	history_lines: list[str] = []
+	for u, a in history_pairs:
+		history_lines.append(f"User: {u}")
+		history_lines.append(f"Assistant: {a}")
+	history_block = "\n".join(history_lines)
+
+	context = f"Topic anchor: {_current_topic}"
+	if history_block:
+		context = f"Recent conversation:\n{history_block}\n\nTopic anchor: {_current_topic}"
+
+	llm = _get_llm(temperature=0.1, max_tokens=512)
 	response = await llm.ainvoke(
 		[
-			SystemMessage(
-				content=(
-					"Expand the follow-up into a self-contained query using the topic.\n"
-					"- If the follow-up contains pronouns or demonstratives (it, its, it's, this, these, those, them, that, they, there) that clearly refer back to the topic, replace them with the topic. Treat 'it's' as the common possessive typo for 'its' when it appears before a noun (for example, 'it's history' means 'its history').\n"
-					"- If the demonstrative describes a NEW subject being introduced (e.g. 'it's this AI that...'), leave it unchanged — the query is already self-contained.\n"
-					"- If the follow-up is a complete, self-contained imperative or command (e.g. 'lights on', 'play music', 'set a 5 min timer'), return it UNCHANGED — the topic does not apply.\n"
-					"- If the follow-up is short and clearly references the topic (e.g. 'find similar movies' + topic 'Bring Her Back' → 'find movies similar to Bring Her Back'), expand using the topic.\n"
-					"- When in doubt, return the follow-up UNCHANGED. False negatives (not expanding) are better than false positives (topic bleed).\n"
-					"- Do NOT change any other words. Do NOT rephrase.\n"
-					"Return only the expanded query — nothing else."
-				)
-			),
-			HumanMessage(content=f"Topic: {_current_topic}\nFollow-up: {user_input}"),
+			SystemMessage(content=_RESOLVE_SYSTEM),
+			HumanMessage(content=f"{context}\n\nFollow-up: {user_input}"),
 		]
 	)
 	rewritten = _strip_think(response.content).strip()
