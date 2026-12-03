@@ -565,6 +565,40 @@ def build_spec() -> dict:
 					},
 				},
 			},
+			"/sessions/{session_id}/messages": {
+				"get": {
+					"summary": "Get messages for a session",
+					"parameters": [{"name": "session_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {
+							"description": "Message list",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"session_id": {"type": "string"},
+											"messages": {
+												"type": "array",
+												"items": {
+													"type": "object",
+													"properties": {
+														"id": {"type": "string"},
+														"role_user": {"type": "string"},
+														"role_assistant": {"type": "string"},
+														"intent": {"type": "string", "nullable": True},
+														"created_at": {"type": "string", "format": "date-time"},
+													},
+												},
+											},
+										},
+									}
+								}
+							},
+						}
+					},
+				}
+			},
 			"/sessions/{session_id}/resume": {
 				"post": {
 					"summary": "Resume a session",
