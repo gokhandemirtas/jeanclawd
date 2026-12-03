@@ -75,8 +75,8 @@ def _models() -> list[tuple[str, str]]:
 	keys = [
 		("Generalist", "MODEL_GENERALIST"),
 		("Research", "MODEL_RESEARCH"),
-		("Intent", "MODEL_INTENT"),
-		("Vision (VLM)", "MODEL_VLM"),
+		("Intent", "MODEL_INTENT_CLASSIFICATION"),
+		("Vision (VLM)", "MODEL_VISUAL_CLASSIFICATION"),
 		("Host", "MODEL_HOST"),
 	]
 	rows = [(label, os.getenv(env, "—")) for label, env in keys]

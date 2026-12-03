@@ -175,9 +175,9 @@ def _models_markup(value_width: int = 18) -> str:
     """Markup for the models panel sized to its available terminal column."""
     rows = [
         ("Generalist", os.getenv("MODEL_GENERALIST", "—")),
-        ("Intent",     os.getenv("MODEL_INTENT", "—")),
+        ("Intent",     os.getenv("MODEL_INTENT_CLASSIFICATION", "—")),
         ("Research",   os.getenv("MODEL_RESEARCH", "—")),
-        ("Extraction", os.getenv("MODEL_EXTRACTION", "—")),
+        ("Extraction", os.getenv("MODEL_MEMORY_EXTRACTION", "—")),
         ("Embedding",  os.getenv("MODEL_EMBEDDING", "—")),
         ("Host",       os.getenv("MODEL_HOST", "—")),
     ]
@@ -915,7 +915,7 @@ class TuiApp(App):
         if self._server:
             await step("Starting API server…")
             from api.server import start_api_server
-            await start_api_server(host="0.0.0.0", port=8000)
+            await start_api_server(host="0.0.0.0", port=3000)
 
         if self._telegram:
             await step("Connecting Telegram bot…")
@@ -1080,7 +1080,13 @@ class TuiApp(App):
 
     def _write_jean(self, text: str) -> None:
         chat_log = self.query_one("#chat-log", RichLog)
-        chat_log.write(f"[dim]{self._ts()}[/dim]  [bold #4ade80]Jean:[/bold #4ade80]  {text}")
+        t = Text()
+        t.append(self._ts(), style="dim")
+        t.append("  ")
+        t.append("Jean:", style="bold #4ade80")
+        t.append("  ")
+        t.append(text)
+        chat_log.write(t)
         chat_log.scroll_end(animate=False)
 
     # ── streaming ─────────────────────────────────────────────────────────────
@@ -1090,9 +1096,14 @@ class TuiApp(App):
             return
         text = "".join(self._stream_tokens)
         label = self.query_one("#streaming-label", Label)
-        label.update(
-            f"[dim]{self._ts()}[/dim]  [bold #4ade80]Jean:[/bold #4ade80]  {text}[dim]▌[/dim]"
-        )
+        t = Text()
+        t.append(self._ts(), style="dim")
+        t.append("  ")
+        t.append("Jean:", style="bold #4ade80")
+        t.append("  ")
+        t.append(text)
+        t.append("▌", style="dim")
+        label.update(t)
 
     def _on_token(self, token: str) -> None:
         self._stream_tokens.append(token)

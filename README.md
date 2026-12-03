@@ -76,8 +76,8 @@ list. Key variables:
 | `INFERENCE_PROVIDER` | LLM backend | `lmstudio` |
 | `MODEL_GENERALIST` | Large model: chat, wrapping, routing, reasoning | `qwen3-30b-a3b-instruct-2507-mlx` |
 | `MODEL_RESEARCH` | Dedicated model for deep research and synthesis | `Qwen3-14B-4bit` |
-| `MODEL_INTENT` | Lean model for stateless classification | `meta-llama-3.1-8b-instruct` |
-| `MODEL_VLM` | Vision-language model for `/vision` | `qwen/qwen3-vl-4b` |
+| `MODEL_INTENT_CLASSIFICATION` | Lean model for stateless classification | `meta-llama-3.1-8b-instruct` |
+| `MODEL_VISUAL_CLASSIFICATION` | Vision-language model for `/vision` | `qwen/qwen3-vl-4b` |
 | `MODEL_PLANNING` | Optional dedicated model for multi-step planning | unset (uses generalist) |
 | `MEMORY_MAX_ITEMS` | Maximum relevant memories injected into a chat turn | `2` |
 | `MEMORY_MAX_CHARS` | Maximum injected memory text size | `500` |
@@ -121,7 +121,7 @@ uv run python main.py
 # With voice I/O
 uv run python main.py --speak --listen
 
-# With API server on :8000
+# With API server on :3000
 uv run python main.py --server
 
 # API server standalone

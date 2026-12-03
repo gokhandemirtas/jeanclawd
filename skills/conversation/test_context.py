@@ -120,7 +120,7 @@ class TopicAnchoringTests(unittest.TestCase):
     def _run_with_topic_result(self, topic: str, query: str, answer: str) -> None:
         """Run _safe_extract_topic with a mocked LLM returning *topic*."""
         expected = self._make_topic_result(topic)
-        env = {"MODEL_GENERALIST": "stub-model", "MODEL_INTENT": "stub-model"}
+        env = {"MODEL_GENERALIST": "stub-model", "MODEL_INTENT_CLASSIFICATION": "stub-model"}
 
         async def fake_to_thread(fn, *args, **kwargs):
             return fn(*args, **kwargs)
@@ -156,7 +156,7 @@ class TopicAnchoringTests(unittest.TestCase):
     def test_exception_preserves_existing_topic(self) -> None:
         """A total extraction failure must leave the previous anchor intact."""
         skill._current_topic = "Seal Team"
-        env = {"MODEL_GENERALIST": "stub-model", "MODEL_INTENT": "stub-model"}
+        env = {"MODEL_GENERALIST": "stub-model", "MODEL_INTENT_CLASSIFICATION": "stub-model"}
 
         async def fake_to_thread(fn, *args, **kwargs):
             raise RuntimeError("model offline")

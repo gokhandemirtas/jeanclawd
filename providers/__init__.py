@@ -49,7 +49,7 @@ def get_provider() -> InferenceProvider:
 def get_intent_provider() -> InferenceProvider:
 	"""Lean provider for the intent classifier.
 
-	When MODEL_INTENT is set to a different model than MODEL_GENERALIST, creates
+	When MODEL_INTENT_CLASSIFICATION is set to a different model than MODEL_GENERALIST, creates
 	a dedicated lean instance. Otherwise reuses the main provider to avoid
 	duplicate handles to the same model.
 	"""
@@ -57,7 +57,7 @@ def get_intent_provider() -> InferenceProvider:
 	if _intent_provider is not None:
 		return _intent_provider
 
-	intent_model = os.getenv("MODEL_INTENT", "").strip()
+	intent_model = os.getenv("MODEL_INTENT_CLASSIFICATION", "").strip()
 	generalist_model = os.getenv("MODEL_GENERALIST", "").strip()
 
 	if intent_model and intent_model != generalist_model:

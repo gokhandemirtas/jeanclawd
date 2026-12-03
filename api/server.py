@@ -70,10 +70,20 @@ def _process_voice_job(
             return
 
         from agents.intent_classifier import run_intent_classifier
+        import concurrent.futures
 
-        response_text = asyncio.run_coroutine_threadsafe(
+        future = asyncio.run_coroutine_threadsafe(
             run_intent_classifier(transcript, voice_mode=True), loop
-        ).result()
+        )
+        while True:
+            try:
+                response_text = future.result(timeout=0.5)
+                break
+            except concurrent.futures.TimeoutError:
+                if cancel_event.is_set():
+                    future.cancel()
+                    job.update({"status": "cancelled"})
+                    return
         job["text"] = response_text
 
         if cancel_event.is_set():
@@ -107,6 +117,7 @@ def _process_voice_ws(
 ) -> None:
     """Blocking pipeline for the WebSocket path."""
     import base64
+    import concurrent.futures
 
     from voicebox.client import transcribe, synthesize
 
@@ -123,9 +134,17 @@ def _process_voice_ws(
 
         from agents.intent_classifier import run_intent_classifier
 
-        response_text = asyncio.run_coroutine_threadsafe(
+        future = asyncio.run_coroutine_threadsafe(
             run_intent_classifier(transcript, on_token=on_token, voice_mode=True), loop
-        ).result()
+        )
+        while True:
+            try:
+                response_text = future.result(timeout=0.5)
+                break
+            except concurrent.futures.TimeoutError:
+                if cancel_event.is_set():
+                    future.cancel()
+                    return
 
         if cancel_event.is_set():
             return
@@ -459,7 +478,7 @@ async def handle_voice_result(request: web.Request) -> web.Response:
 
 
 async def handle_vision(request: web.Request) -> web.Response:
-	"""POST /vision — describe an image via MODEL_VLM and inject into conversation context.
+	"""POST /vision — describe an image via MODEL_VISUAL_CLASSIFICATION and inject into conversation context.
 
 	Accepts multipart/form-data with:
 	  image  — image file (required)
@@ -748,11 +767,11 @@ _CORS_HEADERS = {
 
 @web.middleware
 async def log_middleware(request: web.Request, handler):
+	logger.info(f"[api] {request.method} {request.path_qs}")
 	from utils.observability import request_context
 	with request_context("api", f"{request.method} {request.path}"):
 		response = await handler(request)
-	if request.path != "/health":
-		logger.info(f"{request.method} {request.path} → {response.status}")
+	logger.info(f"[api] {request.method} {request.path} → {response.status}")
 	return response
 
 
@@ -792,7 +811,7 @@ def create_app() -> web.Application:
 	return app
 
 
-async def start_api_server(host: str = "0.0.0.0", port: int = 8000) -> web.AppRunner:
+async def start_api_server(host: str = "0.0.0.0", port: int = 3000) -> web.AppRunner:
 	from utils.session_service import initialize_session
 
 	await initialize_session()
@@ -801,6 +820,7 @@ async def start_api_server(host: str = "0.0.0.0", port: int = 8000) -> web.AppRu
 	await runner.setup()
 	site = web.TCPSite(runner, host, port)
 	await site.start()
+	logger.info(f"API server running on port {port} (http://{host}:{port})")
 	return runner
 
 

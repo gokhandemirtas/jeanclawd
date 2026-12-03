@@ -40,7 +40,7 @@ def generate_structured_output(
 ) -> T:
 	from providers import get_intent_provider, get_provider
 
-	intent_model = os.getenv("MODEL_INTENT", "").strip()
+	intent_model = os.getenv("MODEL_INTENT_CLASSIFICATION", "").strip()
 	provider = (
 		get_intent_provider()
 		if intent_model and model_name.strip() == intent_model

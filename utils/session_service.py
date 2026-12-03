@@ -164,7 +164,7 @@ async def maybe_generate_session_title(user_message: str, assistant_message: str
 	try:
 		result = await asyncio.to_thread(
 			generate_structured_output,
-			model_name=os.environ.get("MODEL_INTENT") or os.environ["MODEL_GENERALIST"],
+			model_name=os.environ.get("MODEL_INTENT_CLASSIFICATION") or os.environ["MODEL_GENERALIST"],
 			user_prompt=prompt,
 			system_prompt="You generate short conversation titles.",
 			pydantic_model=_SessionTitle,

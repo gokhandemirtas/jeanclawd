@@ -129,8 +129,8 @@ async def _safe_extract_topic(query: str, answer: str) -> None:
 		result = await asyncio.to_thread(
 			generate_structured_output,
 			# Topic extraction is a single-string classification task — runs on the
-			# lean MODEL_INTENT (e.g. 8B) rather than the chat-tuned generalist.
-			model_name=os.environ.get("MODEL_INTENT") or os.environ["MODEL_GENERALIST"],
+			# lean MODEL_INTENT_CLASSIFICATION (e.g. 8B) rather than the chat-tuned generalist.
+			model_name=os.environ.get("MODEL_INTENT_CLASSIFICATION") or os.environ["MODEL_GENERALIST"],
 			user_prompt=f"{prev}User asked: {query}\nAnswer: {answer[:300]}",
 			system_prompt=_TOPIC_SYSTEM_PROMPT,
 			pydantic_model=_TopicResponse,

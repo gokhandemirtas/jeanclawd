@@ -1,6 +1,6 @@
 """Vision Language Model integration.
 
-Sends an image to MODEL_VLM via the OpenAI-compatible chat completions endpoint
+Sends an image to MODEL_VISUAL_CLASSIFICATION via the OpenAI-compatible chat completions endpoint
 using the standard vision message format (base64-encoded image in content array).
 Always uses the OpenAI-compatible HTTP path regardless of INFERENCE_PROVIDER,
 since that format is universal across LM Studio, llama.cpp, and hosted VLMs.
@@ -57,9 +57,9 @@ def _resize_if_needed(data: bytes) -> bytes:
 
 
 def describe_image_sync(image_bytes: bytes, prompt: str = _DEFAULT_PROMPT) -> str:
-	model = os.environ.get("MODEL_VLM")
+	model = os.environ.get("MODEL_VISUAL_CLASSIFICATION")
 	if not model:
-		raise ValueError("MODEL_VLM environment variable is not set")
+		raise ValueError("MODEL_VISUAL_CLASSIFICATION environment variable is not set")
 
 	base = os.environ.get("MODEL_HOST", "http://localhost:1234/v1").rstrip("/")
 	headers = {

@@ -46,15 +46,15 @@ async def main(
         from skills.camera_tracking.skill import start_tracking
         await asyncio.to_thread(start_tracking)
 
-    if server:
-        from api.server import start_api_server
-        await start_api_server(host="0.0.0.0", port=8000)
-
     try:
         await db_init()
     except Exception as exc:
         logger.error(f"Database unavailable — cannot start: {exc}")
         sys.exit(1)
+
+    if server:
+        from api.server import start_api_server
+        await start_api_server(host="0.0.0.0", port=3000)
 
     if telegram:
         from skills.telegram_skill import start_telegram_bot

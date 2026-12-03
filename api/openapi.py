@@ -12,14 +12,24 @@ from api.models import (
 )
 
 
+def _error_response(example: str) -> dict:
+	return {
+		"description": "Bad request",
+		"content": {
+			"application/json": {
+				"schema": {"$ref": "#/components/schemas/ErrorResponse"},
+				"example": {"error": example},
+			}
+		},
+	}
+
+
 def build_spec() -> dict:
 	from skills.registry import SKILLS
 
-	# Derive intent enum and skill descriptions directly from the registry
 	intent_enum = [s.id for s in SKILLS if s.routable]
 	skills_table = "\n".join(f"- **{s.id}**: {s.description}" for s in SKILLS)
 
-	# Inline schemas from Pydantic models
 	schemas = {
 		"QueryRequest": QueryRequest.model_json_schema(),
 		"QueryResponse": QueryResponse.model_json_schema(),
@@ -32,7 +42,38 @@ def build_spec() -> dict:
 		"Intent": {
 			"type": "string",
 			"enum": intent_enum,
-			"description": "Classified intent. Derived from the skills registry at runtime.",
+			"description": "Classified intent derived from the skills registry at runtime.",
+		},
+		"PersonaItem": {
+			"type": "object",
+			"properties": {
+				"id": {"type": "string"},
+				"name": {"type": "string"},
+				"voice_id": {"type": "string"},
+			},
+			"required": ["id", "name", "voice_id"],
+		},
+		"SessionItem": {
+			"type": "object",
+			"properties": {
+				"session_id": {"type": "string", "format": "uuid"},
+				"title": {"type": "string", "nullable": True},
+				"summary": {"type": "string", "nullable": True},
+				"created_at": {"type": "string", "format": "date-time"},
+				"last_active_at": {"type": "string", "format": "date-time"},
+				"status": {"type": "string", "enum": ["active", "closed"]},
+			},
+			"required": ["session_id", "created_at", "last_active_at", "status"],
+		},
+		"PlanItem": {
+			"type": "object",
+			"properties": {
+				"id": {"type": "string"},
+				"ask": {"type": "string"},
+				"plan": {"type": "string"},
+				"created_at": {"type": "string", "format": "date-time"},
+			},
+			"required": ["id", "ask", "plan", "created_at"],
 		},
 	}
 
@@ -51,6 +92,22 @@ def build_spec() -> dict:
 			),
 		},
 		"paths": {
+			"/health": {
+				"get": {
+					"summary": "Health check",
+					"responses": {
+						"200": {
+							"description": "Server is up",
+							"content": {
+								"application/json": {
+									"schema": {"type": "object", "properties": {"status": {"type": "string"}}},
+									"example": {"status": "ok"},
+								}
+							},
+						}
+					},
+				}
+			},
 			"/query": {
 				"post": {
 					"summary": "Send a text query",
@@ -78,48 +135,31 @@ def build_spec() -> dict:
 							},
 						},
 						"400": _error_response("query field is missing or empty"),
+						"503": _error_response("agent not ready"),
 					},
 				}
 			},
-			"/vision": {
-				"post": {
-					"summary": "Identify an uploaded image",
-					"description": "Runs the VISION skill on an uploaded image and adds the result to conversation context.",
-					"requestBody": {
-						"required": True,
-						"content": {
-							"multipart/form-data": {
-								"schema": {
-									"type": "object",
-									"required": ["image"],
-									"properties": {
-										"image": {"type": "string", "format": "binary"},
-										"prompt": {"type": "string"},
-									},
-								},
-							}
-						},
-					},
-					"responses": {
-						"200": {
-							"description": "Image description",
-							"content": {
-								"application/json": {
-									"schema": {"type": "object", "properties": {"description": {"type": "string"}}}
-								}
-							}
-						},
-						"400": _error_response("image field is required or multipart data is invalid"),
-					},
+			"/query/ws": {
+				"get": {
+					"summary": "Streaming text query (WebSocket)",
+					"description": (
+						"Upgrade to WebSocket. Send a single JSON frame:\n"
+						"`{\"query\": \"...\", \"image\": \"<base64 optional>\"}`\n\n"
+						"Server streams frames:\n"
+						"- `{\"stage\": \"status\", \"message\": \"...\"}` — progress update\n"
+						"- `{\"stage\": \"text_chunk\", \"text\": \"...\"}` — partial token\n"
+						"- `{\"stage\": \"done\", \"text\": \"...\"}` — final answer\n"
+						"- `{\"stage\": \"error\", \"error\": \"...\"}` — failure"
+					),
+					"responses": {"101": {"description": "Switching Protocols"}},
 				}
 			},
 			"/voice": {
 				"post": {
-					"summary": "Send a voice recording",
+					"summary": "Submit a voice job (async)",
 					"description": (
-						"Accepts a recorded audio file (m4a). "
-						"Server transcribes via Whisper, classifies intent, generates response, "
-						"synthesises speech via local Supertonic TTS, and returns both text and base64 audio."
+						"Accepts a recorded audio file. Returns a job ID immediately (202). "
+						"Poll `GET /voice/{job_id}` for the result."
 					),
 					"requestBody": {
 						"required": True,
@@ -132,7 +172,7 @@ def build_spec() -> dict:
 										"audio": {
 											"type": "string",
 											"format": "binary",
-											"description": "Recorded audio file (m4a or wav)",
+											"description": "Recorded audio file (wav or m4a)",
 										}
 									},
 								}
@@ -140,19 +180,283 @@ def build_spec() -> dict:
 						},
 					},
 					"responses": {
-						"200": {
-							"description": "Transcription + spoken response",
+						"202": {
+							"description": "Job accepted",
 							"content": {
 								"application/json": {
-									"schema": {"$ref": "#/components/schemas/VoiceResponse"},
-									"example": {
-										"text": "It's 14°C and overcast in London.",
-										"audio": "<base64-encoded WAV>",
+									"schema": {
+										"type": "object",
+										"properties": {
+											"job_id": {"type": "string"},
+											"status": {"type": "string", "enum": ["pending"]},
+										},
 									},
+									"example": {"job_id": "abc123", "status": "pending"},
 								}
 							},
 						},
 						"400": _error_response("audio field is missing"),
+					},
+				}
+			},
+			"/voice/{job_id}": {
+				"get": {
+					"summary": "Poll voice job result",
+					"parameters": [{"name": "job_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {
+							"description": "Job complete",
+							"content": {
+								"application/json": {
+									"schema": {"$ref": "#/components/schemas/VoiceResponse"},
+									"example": {
+										"status": "done",
+										"transcription": "What is the weather today?",
+										"text": "It's 14°C and overcast.",
+										"audio": "<base64 WAV>",
+									},
+								}
+							},
+						},
+						"202": {
+							"description": "Still processing",
+							"content": {
+								"application/json": {
+									"example": {"status": "pending"},
+								}
+							},
+						},
+						"404": _error_response("job not found"),
+						"422": _error_response("pipeline failed"),
+					},
+				},
+				"delete": {
+					"summary": "Cancel a pending voice job",
+					"parameters": [{"name": "job_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {
+							"description": "Cancellation requested",
+							"content": {
+								"application/json": {
+									"example": {"job_id": "abc123", "status": "cancelling"},
+								}
+							},
+						},
+						"404": _error_response("job not found"),
+						"409": _error_response("job already done or cancelled"),
+					},
+				},
+			},
+			"/voice/ws": {
+				"get": {
+					"summary": "Streaming voice round-trip (WebSocket)",
+					"description": (
+						"Upgrade to WebSocket. Send a single binary audio frame within 10 seconds.\n\n"
+						"Server streams frames:\n"
+						"- `{\"stage\": \"transcribed\", \"text\": \"...\"}` — STT result\n"
+						"- `{\"stage\": \"text_chunk\", \"text\": \"...\"}` — partial LLM token\n"
+						"- `{\"stage\": \"done\", \"text\": \"...\", \"audio\": \"<base64 WAV>\"}` — final answer\n"
+						"- `{\"stage\": \"error\", \"error\": \"...\"}` — failure"
+					),
+					"parameters": [
+						{
+							"name": "voice_id",
+							"in": "query",
+							"required": False,
+							"schema": {"type": "string"},
+							"description": "Override the active voice for this request",
+						}
+					],
+					"responses": {"101": {"description": "Switching Protocols"}},
+				}
+			},
+			"/vision": {
+				"post": {
+					"summary": "Describe an image",
+					"description": "Runs the vision model on the uploaded image and injects the description into conversation context.",
+					"requestBody": {
+						"required": True,
+						"content": {
+							"multipart/form-data": {
+								"schema": {
+									"type": "object",
+									"required": ["image"],
+									"properties": {
+										"image": {"type": "string", "format": "binary"},
+										"prompt": {"type": "string", "description": "Custom description prompt"},
+									},
+								}
+							}
+						},
+					},
+					"responses": {
+						"200": {
+							"description": "Image description",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"description": {"type": "string"},
+											"context_injected": {"type": "boolean"},
+										},
+									},
+									"example": {"description": "A tabby cat sitting on a windowsill.", "context_injected": True},
+								}
+							},
+						},
+						"400": _error_response("image field is required"),
+						"503": _error_response("vision model not configured"),
+					},
+				}
+			},
+			"/tts/voices": {
+				"get": {
+					"summary": "List available TTS voices",
+					"responses": {
+						"200": {
+							"description": "Voice list",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"voices": {"type": "array", "items": {"type": "string"}},
+											"default": {"type": "string"},
+										},
+									},
+									"example": {
+										"voices": ["thomas", "james", "sophia", "emma"],
+										"default": "thomas",
+									},
+								}
+							},
+						}
+					},
+				}
+			},
+			"/personas": {
+				"get": {
+					"summary": "List available personas",
+					"responses": {
+						"200": {
+							"description": "Persona list",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"personas": {
+												"type": "array",
+												"items": {"$ref": "#/components/schemas/PersonaItem"},
+											}
+										},
+									},
+									"example": {
+										"personas": [
+											{"id": "jean", "name": "Jean", "voice_id": "thomas"},
+											{"id": "kimi", "name": "Kimi", "voice_id": "emma"},
+										]
+									},
+								}
+							},
+						}
+					},
+				}
+			},
+			"/persona": {
+				"get": {
+					"summary": "Get active persona",
+					"responses": {
+						"200": {
+							"description": "Current persona",
+							"content": {
+								"application/json": {
+									"schema": {"$ref": "#/components/schemas/PersonaItem"},
+									"example": {"persona": "jean", "name": "Jean", "voice_id": "thomas"},
+								}
+							},
+						}
+					},
+				},
+				"post": {
+					"summary": "Set active persona",
+					"requestBody": {
+						"required": True,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": ["persona"],
+									"properties": {"persona": {"type": "string"}},
+								},
+								"example": {"persona": "jean"},
+							}
+						},
+					},
+					"responses": {
+						"200": {
+							"description": "Persona updated",
+							"content": {
+								"application/json": {
+									"schema": {"$ref": "#/components/schemas/PersonaItem"},
+									"example": {"persona": "jean", "name": "Jean", "voice_id": "thomas"},
+								}
+							},
+						},
+						"400": _error_response("unknown persona 'xyz'"),
+					},
+				},
+			},
+			"/persona/voice": {
+				"post": {
+					"summary": "Set active voice",
+					"requestBody": {
+						"required": True,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"required": ["voice_id"],
+									"properties": {"voice_id": {"type": "string"}},
+								},
+								"example": {"voice_id": "sophia"},
+							}
+						},
+					},
+					"responses": {
+						"200": {
+							"description": "Voice updated",
+							"content": {
+								"application/json": {
+									"example": {"voice_id": "sophia"},
+								}
+							},
+						},
+						"400": _error_response("unknown voice 'xyz'"),
+					},
+				}
+			},
+			"/plans": {
+				"get": {
+					"summary": "List saved plans",
+					"responses": {
+						"200": {
+							"description": "Plan list",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"plans": {
+												"type": "array",
+												"items": {"$ref": "#/components/schemas/PlanItem"},
+											}
+										},
+									}
+								}
+							},
+						}
 					},
 				}
 			},
@@ -162,7 +466,7 @@ def build_spec() -> dict:
 					"description": "Returns all saved notes, newest first.",
 					"responses": {
 						"200": {
-							"description": "List of notes",
+							"description": "Note list",
 							"content": {
 								"application/json": {
 									"schema": {"$ref": "#/components/schemas/NotesResponse"}
@@ -182,12 +486,11 @@ def build_spec() -> dict:
 							"in": "query",
 							"required": False,
 							"schema": {"type": "boolean", "default": False},
-							"description": "Include completed reminders",
 						}
 					],
 					"responses": {
 						"200": {
-							"description": "List of reminders",
+							"description": "Reminder list",
 							"content": {
 								"application/json": {
 									"schema": {"$ref": "#/components/schemas/RemindersResponse"}
@@ -197,18 +500,100 @@ def build_spec() -> dict:
 					},
 				}
 			},
+			"/sessions": {
+				"get": {
+					"summary": "List sessions",
+					"parameters": [
+						{
+							"name": "limit",
+							"in": "query",
+							"required": False,
+							"schema": {"type": "integer", "default": 20, "minimum": 1, "maximum": 100},
+						}
+					],
+					"responses": {
+						"200": {
+							"description": "Session list",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"sessions": {
+												"type": "array",
+												"items": {"$ref": "#/components/schemas/SessionItem"},
+											}
+										},
+									}
+								}
+							},
+						}
+					},
+				},
+				"post": {
+					"summary": "Create a session",
+					"requestBody": {
+						"required": False,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {"title": {"type": "string"}},
+								},
+								"example": {"title": "Morning briefing"},
+							}
+						},
+					},
+					"responses": {
+						"201": {
+							"description": "Session created",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {"session_id": {"type": "string", "format": "uuid"}},
+									},
+									"example": {"session_id": "550e8400-e29b-41d4-a716-446655440000"},
+								}
+							},
+						}
+					},
+				},
+			},
+			"/sessions/{session_id}/resume": {
+				"post": {
+					"summary": "Resume a session",
+					"parameters": [{"name": "session_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {
+							"description": "Session resumed",
+							"content": {
+								"application/json": {
+									"example": {"session_id": "550e8400-e29b-41d4-a716-446655440000", "resumed": True},
+								}
+							},
+						},
+						"404": _error_response("session not found"),
+					},
+				}
+			},
+			"/sessions/{session_id}/close": {
+				"post": {
+					"summary": "Close a session",
+					"parameters": [{"name": "session_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {
+							"description": "Session closed",
+							"content": {
+								"application/json": {
+									"example": {"closed": True},
+								}
+							},
+						},
+						"400": _error_response("invalid session ID"),
+					},
+				}
+			},
 		},
 		"components": {"schemas": schemas},
-	}
-
-
-def _error_response(example: str) -> dict:
-	return {
-		"description": "Bad request",
-		"content": {
-			"application/json": {
-				"schema": {"$ref": "#/components/schemas/ErrorResponse"},
-				"example": {"error": example},
-			}
-		},
 	}

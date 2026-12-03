@@ -177,7 +177,7 @@ def _route_sync(
 		{"role": "user", "content": content},
 	]
 	# Routing is pure classification over a 14-rule prompt — uses the lean
-	# MODEL_INTENT model (e.g. 8B) rather than the chat-tuned generalist.
+	# MODEL_INTENT_CLASSIFICATION model (e.g. 8B) rather than the chat-tuned generalist.
 	# 4-8x faster, better at rule-following structured output.
 	result = get_intent_provider().complete(messages, _RouteDecision)
 	return result.intent, result.confidence

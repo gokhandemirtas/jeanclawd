@@ -118,7 +118,7 @@ def _extract_topic(user_message: str, topic_hint: str = "") -> str:
 				"actual entity name from the topic into the search query so the query stands on its own."
 			)
 		result = generate_structured_output(
-			model_name=os.environ["MODEL_INTENT"],
+			model_name=os.environ["MODEL_INTENT_CLASSIFICATION"],
 			user_prompt=user_prompt,
 			system_prompt=system_prompt,
 			pydantic_model=_SearchQuery,

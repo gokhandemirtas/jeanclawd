@@ -127,18 +127,19 @@ async def cmd_forget(args: str) -> None:
 
 
 async def cmd_apocalypse() -> None:
-	"""Wipe interactions and learned memory facts; preserve explicit settings."""
+	"""Wipe interactions, sessions, and learned memory facts; preserve explicit settings."""
 	try:
-		from db.schemas import Interaction
+		from db.schemas import Interaction, Session
 		from utils.langmem_service import clear_memories
 
 		interaction_count = await Interaction.delete_all()
+		session_count = await Session.delete_all()
 		memory_count = await clear_memories()
 		from skills.conversation.skill import _history
 
 		_history.clear()
 		logger.info(
-			f"☢  Apocalypse: wiped {interaction_count} interaction(s) and {memory_count} LangMem profile record(s)."
+			f"☢  Apocalypse: wiped {interaction_count} interaction(s), {session_count} session(s), and {memory_count} LangMem profile record(s)."
 		)
 	except Exception as e:
 		logger.error(f"apocalypse failed: {e}")
@@ -146,8 +147,8 @@ async def cmd_apocalypse() -> None:
 
 _MODEL_PURPOSES: dict[str, tuple[str, str]] = {
 	"generalist": ("Generalist chat and reasoning", "MODEL_GENERALIST"),
-	"intent": ("Intent classification and query rewriting", "MODEL_INTENT"),
-	"vision": ("Vision and image description", "MODEL_VLM"),
+	"intent": ("Intent classification and query rewriting", "MODEL_INTENT_CLASSIFICATION"),
+	"vision": ("Vision and image description", "MODEL_VISUAL_CLASSIFICATION"),
 	"embedding": ("Memory and semantic embeddings", "MODEL_EMBEDDING"),
 	"planning": ("Multi-step planning", "MODEL_PLANNING"),
 	"research": ("Deep research", "MODEL_RESEARCH"),
@@ -284,7 +285,7 @@ async def cmd_change_model(args: str) -> None:
 		return
 
 	os.environ[env_key] = selected
-	if env_key in {"MODEL_GENERALIST", "MODEL_INTENT"}:
+	if env_key in {"MODEL_GENERALIST", "MODEL_INTENT_CLASSIFICATION"}:
 		import providers
 
 		providers._provider = None
@@ -780,7 +781,7 @@ async def cmd_help() -> None:
 		"  /connect <service> — authenticate a registered service\n"
 		"  /memories [q]      — list/search LangMem profile fields\n"
 		"  /forget-memory <field> — clear one LangMem profile field\n"
-		"  /apocalypse        — wipe interactions and LangMem profile memory\n"
+		"  /apocalypse        — wipe interactions, sessions, and LangMem profile memory\n"
 			"  /look <path> [q]   — describe an image via the VLM and inject into context\n"
 		"  /introspect        — inspect the safe codebase facade and save findings\n"
 		"  /introspection <q> — ask a developer question about saved introspections\n"

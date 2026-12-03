@@ -59,8 +59,8 @@ imports for skills that use the older `AuthProvider` names.
 ## Providers and configuration
 
 `providers/` supports LM Studio, llama.cpp, OpenAI-compatible endpoints, and OpenAI. The
-generalist model is configured with `MODEL_GENERALIST`; `MODEL_INTENT` is used for lean
-classification and `MODEL_VLM` for vision. LangMem uses `MODEL_GENERALIST`, `MODEL_HOST`,
+generalist model is configured with `MODEL_GENERALIST`; `MODEL_INTENT_CLASSIFICATION` is used for lean
+classification and `MODEL_VISUAL_CLASSIFICATION` for vision. LangMem uses `MODEL_GENERALIST`, `MODEL_HOST`,
 `INFERENCE_PROVIDER`, and `OPENAI_API_KEY` when needed by the local endpoint.
 
 ## Validation
