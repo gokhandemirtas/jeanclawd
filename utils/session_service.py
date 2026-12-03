@@ -54,9 +54,10 @@ async def resume_session(session_id: str | UUID, *, user_id: str = "default") ->
 	session = await Session.find_one(Session.session_id == parsed, Session.user_id == user_id)
 	if session is None:
 		raise ValueError(f"Session not found: {parsed}")
+	from skills.conversation.skill import MAX_HISTORY
 	interactions = await Interaction.find(
 		Interaction.session_id == str(parsed), Interaction.user_id == user_id
-	).sort("-created_at").limit(20).to_list()
+	).sort("-created_at").limit(MAX_HISTORY // 2).to_list()
 	interactions.reverse()
 	# Capture this before marking the session active. The greeting is generated
 	# immediately afterwards and needs the gap from the previous conversation.
