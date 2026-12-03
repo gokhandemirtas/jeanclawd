@@ -615,6 +615,27 @@ async def handle_session_close(request: web.Request) -> web.Response:
 	return web.json_response({"closed": True})
 
 
+async def handle_session_delete(request: web.Request) -> web.Response:
+	from db.schemas import Interaction, Session
+	from utils.session_service import get_active_session_id
+
+	try:
+		session_id = request.match_info["session_id"]
+		from uuid import UUID
+		parsed = UUID(session_id)
+	except (ValueError, TypeError):
+		return web.json_response({"error": "invalid session ID"}, status=400)
+
+	session = await Session.find_one(Session.session_id == parsed)
+	if session is None:
+		return web.json_response({"error": "session not found"}, status=404)
+
+	await Interaction.find(Interaction.session_id == session_id).delete()
+	await session.delete()
+
+	return web.json_response({"deleted": True})
+
+
 async def handle_notes(request: web.Request) -> web.Response:
 	from db.schemas import Note
 
@@ -832,6 +853,7 @@ def create_app() -> web.Application:
 	app.router.add_post("/sessions", handle_session_create)
 	app.router.add_post("/sessions/{session_id}/resume", handle_session_resume)
 	app.router.add_post("/sessions/{session_id}/close", handle_session_close)
+	app.router.add_delete("/sessions/{session_id}", handle_session_delete)
 	app.router.add_get("/openapi.json", handle_openapi)
 	app.router.add_get("/docs", handle_docs)
 	return app
