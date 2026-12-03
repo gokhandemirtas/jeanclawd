@@ -654,10 +654,14 @@ async def handle_personas(request: web.Request) -> web.Response:
 	from agents.persona import PERSONAS
 	from voicebox.client import active_voice_id
 
+	def _display_name(pid: str, p: dict) -> str:
+		name = p["name"]
+		return "Ztyntch" if pid == "ztyntchtch" else name
+
 	return web.json_response(
 		{
 			"personas": [
-				{"id": pid, "name": p["name"], "voice_id": p["voice_id"] or active_voice_id}
+				{"id": pid, "name": _display_name(pid, p), "voice_id": p["voice_id"] or active_voice_id}
 				for pid, p in PERSONAS.items()
 			]
 		}
