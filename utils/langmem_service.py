@@ -48,10 +48,11 @@ What to record: name, location, occupation, years of experience, relationships (
 
 Rules:
 - One entry per fact. Keep each entry to a short phrase or sentence.
-- No duplicates. If an equivalent fact already exists, update it instead of inserting a new one. There must be at most ONE entry for name, occupation, and location.
+- STRICT DEDUPLICATION: Before inserting any fact, check the existing memories. If an entry of the same type already exists (e.g. there is already a name entry), UPDATE that entry — do NOT insert a new one. Inserting a second entry for the same type of fact is always wrong.
+- There must be at most ONE entry for name, occupation, and location at any time.
 - Third-party facts must name their subject. "My wife is a lawyer" → "[wife's name]'s occupation: lawyer (wife)". If you do not know the person's name, skip the fact.
 - Do not record anything about the Assistant, greetings, jokes, questions, or one-time events.
-- When the User corrects a fact, delete the old entry and insert the corrected one.
+- When the User corrects a fact (e.g. says their name is X after a previous entry said Y), DELETE the old entry and INSERT the corrected one — never keep both conflicting values.
 """
 
 
