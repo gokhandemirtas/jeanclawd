@@ -577,12 +577,32 @@ async def handle_session_create(request: web.Request) -> web.Response:
 
 async def handle_session_resume(request: web.Request) -> web.Response:
 	from utils.session_service import resume_session
+	from db.schemas import Interaction
 
 	try:
 		session_id = await resume_session(request.match_info["session_id"])
 	except (ValueError, TypeError):
 		return web.json_response({"error": "session not found"}, status=404)
-	return web.json_response({"session_id": str(session_id), "resumed": True})
+
+	interactions = (
+		await Interaction.find(Interaction.session_id == str(session_id))
+		.sort(Interaction.created_at)
+		.to_list()
+	)
+	return web.json_response({
+		"session_id": str(session_id),
+		"resumed": True,
+		"messages": [
+			{
+				"id": str(i.id),
+				"role_user": i.user_message,
+				"role_assistant": i.assistant_message,
+				"intent": i.intent,
+				"created_at": i.created_at.isoformat(),
+			}
+			for i in interactions
+		],
+	})
 
 
 async def handle_session_close(request: web.Request) -> web.Response:
