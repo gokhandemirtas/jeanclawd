@@ -13,6 +13,8 @@ async def run_intent_classifier(
 	on_token: Callable[[str], None] | None = None,
 	on_status: Callable[[str], None] | None = None,
 	voice_mode: bool = False,
+	mode: str = "conversation",
+	reply_length: str = "standard",
 ) -> str:
 	from utils.inference_gate import foreground_inference
 	from utils.observability import emit
@@ -33,6 +35,11 @@ async def run_intent_classifier(
 			intent = pending
 			confidence = 1.0
 			classification_method = "pending"
+		elif mode == "plan":
+			intent = "PLANNER"
+			confidence = 1.0
+			classification_method = "mode"
+			logger.debug("[router] PLANNER (plan mode)")
 		else:
 			from agents.generalist.router import generalist_route
 			intent, confidence = await generalist_route(
@@ -44,7 +51,10 @@ async def run_intent_classifier(
 		emit("intent_resolved", intent=intent, confidence=confidence, method=classification_method)
 		if on_status:
 			on_status(intent.replace("_", " ").title())
-		response = await route(intent, user_input, on_token=on_token, voice_mode=voice_mode)
+		response = await route(
+			intent, user_input, on_token=on_token, voice_mode=voice_mode,
+			mode=mode, reply_length=reply_length,
+		)
 
 	from utils.langmem_service import record_interaction
 	await record_interaction(user_input, response, intent=intent)

@@ -16,6 +16,7 @@ intent router dispatch to it lives in `__init__.py`.
 import asyncio
 import inspect
 import os
+import re
 from datetime import datetime
 from typing import Literal
 
@@ -25,6 +26,14 @@ from pydantic import BaseModel
 
 from agents.agent_factory import create_llm
 from utils.llm_structured_output import generate_structured_output
+
+_draft_plan: str | None = None
+_draft_plan_task: str | None = None
+
+_YES_PATTERN = re.compile(
+	r"\b(?:yes|yeah|yep|yup|sure|save|ok|okay|please|confirm|great|go ahead|do it|sounds good|perfect|absolutely|definitely)\b",
+	re.IGNORECASE,
+)
 
 MAX_STEPS = 10
 
@@ -160,8 +169,23 @@ async def _synthesize(task: str, steps: list[tuple[str, str, str]]) -> str:
     return response.content.strip()
 
 
-async def run_planner(task: str) -> str:
+async def run_planner(task: str, draft_mode: bool = False) -> str:
+    global _draft_plan, _draft_plan_task
     from db.schemas import Plans
+
+    # Confirmation of a pending draft plan — save without re-running
+    if _draft_plan is not None and _YES_PATTERN.search(task):
+        logger.debug("[planner] confirming draft plan")
+        await Plans(created_at=datetime.now(), ask=_draft_plan_task, plan=_draft_plan).insert()
+        _draft_plan = None
+        _draft_plan_task = None
+        return "Done — your plan has been saved."
+
+    # User sent something other than a confirmation — discard stale draft
+    if _draft_plan is not None:
+        logger.debug("[planner] discarding stale draft plan")
+        _draft_plan = None
+        _draft_plan_task = None
 
     if _lock.locked():
         return "A planning task is already in progress. Please wait until it finishes."
@@ -187,6 +211,12 @@ async def run_planner(task: str) -> str:
 
         logger.debug("[planner] synthesising final plan")
         plan = await _synthesize(task, steps)
+
+        if draft_mode:
+            _draft_plan = plan
+            _draft_plan_task = task
+            logger.debug("[planner] plan held in draft — awaiting confirmation")
+            return plan + "\n\nAre you happy for me to save this plan?"
 
         await Plans(created_at=datetime.now(), ask=task, plan=plan).insert()
         logger.debug("[planner] plan saved to database")

@@ -26,7 +26,7 @@ planner_skill = Skill(
 	description="Multi-step planning agent — calls other skills (weather, search, news, etc.) as needed, then synthesises a plan or itinerary.",
 	system_prompt=_PLANNER_PROMPT,
 	handle=run_planner,
-	needs_wrapping=True,
+	needs_wrapping=False,
 )
 
 __all__ = ["planner_skill", "run_planner"]

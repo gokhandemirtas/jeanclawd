@@ -49,6 +49,8 @@ async def route(
 	user_input: str,
 	on_token: Callable[[str], None] | None = None,
 	voice_mode: bool = False,
+	mode: str = "conversation",
+	reply_length: str = "standard",
 ) -> str:
 	from skills.conversation.skill import (
 		_safe_extract_topic,
@@ -67,6 +69,12 @@ async def route(
 		kwargs["on_token"] = on_token
 	if "voice_mode" in sig.parameters:
 		kwargs["voice_mode"] = voice_mode
+	if "mode" in sig.parameters:
+		kwargs["mode"] = mode
+	if "reply_length" in sig.parameters:
+		kwargs["reply_length"] = reply_length
+	if "draft_mode" in sig.parameters:
+		kwargs["draft_mode"] = (mode == "plan")
 	with span("skill_execution", skill=intent):
 		try:
 			if inspect.iscoroutinefunction(skill.handle):
@@ -92,7 +100,8 @@ async def route(
 		# unvalidated draft before the fail-closed check can replace it.
 		conversation_on_token = None if intent == "SEAR" else on_token
 		final = await handle_conversation(
-			user_input, result, on_token=conversation_on_token, voice_mode=voice_mode
+			user_input, result, on_token=conversation_on_token, voice_mode=voice_mode,
+			reply_length=reply_length, mode=mode,
 		)
 		if intent == "SEAR":
 			valid_ids: set[str] = set()

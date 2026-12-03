@@ -322,6 +322,17 @@ Always begin your response with exactly one emotion tag that best fits your repl
 Example: "<happy> Great to hear from you!"
 """
 
+_REPLY_LENGTH_INSTRUCTIONS: dict[str, str] = {
+	"brief": "\n\nKeep your response to 1-2 sentences — be direct and concise.",
+	"standard": "",
+	"detailed": "\n\nProvide a thorough and detailed response — elaborate freely and cover the topic fully.",
+}
+
+_CREATIVE_MODE_INSTRUCTION = (
+	"\n\nCreative mode: lean fully into your persona's voice and personality. "
+	"Be expressive, imaginative, and distinctive. Add flair and colour to your response."
+)
+
 
 # Used for CHAT intent — witty tone, full conversation history injected as context.
 def _chat_prompt_base() -> str:
@@ -682,6 +693,8 @@ async def handle_conversation(
 	handler_response: str,
 	on_token: Callable[[str], None] | None = None,
 	voice_mode: bool = False,
+	reply_length: str = "standard",
+	mode: str = "conversation",
 ) -> str:
 	"""Wrap a skill's raw output into natural language — stateless, no session memory.
 
@@ -703,6 +716,8 @@ async def handle_conversation(
 		system_prompt += (
 			"\n\nRespond in a single short paragraph — spoken aloud, so no lists or markdown."
 		)
+	if not voice_mode:
+		system_prompt += _REPLY_LENGTH_INSTRUCTIONS.get(reply_length, "")
 
 	if on_token is not None:
 		llm = _get_llm(temperature=0.3, max_tokens=512 if voice_mode else 768)
@@ -804,7 +819,11 @@ async def _memory_context_for_query(query: str) -> str:
 
 
 async def handle_chat(
-	query: str, on_token: Callable[[str], None] | None = None, voice_mode: bool = False
+	query: str,
+	on_token: Callable[[str], None] | None = None,
+	voice_mode: bool = False,
+	mode: str = "conversation",
+	reply_length: str = "standard",
 ) -> str:
 	"""CHAT intent — responds with full conversation history for follow-up awareness.
 
@@ -828,12 +847,18 @@ async def handle_chat(
 		if archive_context:
 			research_context = archive_context
 
+	chat_temperature = 0.85 if mode == "creative" else 0.3
+
 	# Streaming path — used by CLI and voice WebSocket
 	if on_token is not None:
 		await maybe_compress_history()
 		system = _chat_prompt()
 		if voice_mode:
 			system += _VOICE_CONSTRAINT
+		if mode == "creative":
+			system += _CREATIVE_MODE_INSTRUCTION
+		if not voice_mode:
+			system += _REPLY_LENGTH_INSTRUCTIONS.get(reply_length, "")
 		if memory_context:
 			system = system + "\n\n" + memory_context
 		if _rolling_summary:
@@ -860,7 +885,7 @@ async def handle_chat(
 		user_prompt = query
 		set_context_used(count_tokens(system) + count_tokens(user_prompt))
 		push_context_to_file()
-		llm = _get_llm(temperature=0.3, max_tokens=512 if voice_mode else 1024)
+		llm = _get_llm(temperature=chat_temperature, max_tokens=512 if voice_mode else 1024)
 		messages = [SystemMessage(content=system), HumanMessage(content=user_prompt)]
 		full_text = ""
 		_filter = _ChannelFilter(on_token)
@@ -903,6 +928,10 @@ async def handle_chat(
 	system = _chat_prompt()
 	if voice_mode:
 		system += _VOICE_CONSTRAINT
+	if mode == "creative":
+		system += _CREATIVE_MODE_INSTRUCTION
+	if not voice_mode:
+		system += _REPLY_LENGTH_INSTRUCTIONS.get(reply_length, "")
 	if memory_context:
 		logger.debug(f"[CHAT] Injecting memory context: {memory_context[:120]}")
 		system = system + "\n\n" + memory_context
@@ -935,6 +964,7 @@ async def handle_chat(
 			system_prompt=system,
 			pydantic_model=_ChatResponse,
 			max_tokens=512 if voice_mode else 1024,
+			temperature=chat_temperature,
 		)
 		final = _strip_think(result.answer)
 		if result.topic:
@@ -948,7 +978,7 @@ async def handle_chat(
 		# retry the same prompt as ordinary text rather than returning HTTP 500.
 		logger.warning(f"[chat] Structured response failed ({exc}); retrying as plain text")
 		response = await _get_llm(
-			temperature=0.7,
+			temperature=chat_temperature,
 			max_tokens=512 if voice_mode else 1024,
 		).ainvoke([SystemMessage(content=system), HumanMessage(content=query)])
 		final = _strip_think(response.content)

@@ -238,6 +238,8 @@ async def handle_query_ws(request: web.Request) -> web.WebSocketResponse:
 		return ws
 
 	image = data.get("image")
+	mode = data.get("mode", "conversation")
+	reply_length = data.get("reply_length", "standard")
 
 	queue: asyncio.Queue = asyncio.Queue()
 
@@ -262,7 +264,7 @@ async def handle_query_ws(request: web.Request) -> web.WebSocketResponse:
 				return
 
 			response = await run_intent_classifier(
-				query, on_token=on_token, on_status=on_status
+				query, on_token=on_token, on_status=on_status, mode=mode, reply_length=reply_length
 			)
 			queue.put_nowait({"stage": "done", "text": response})
 		except Exception as e:
