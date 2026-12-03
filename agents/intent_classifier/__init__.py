@@ -50,7 +50,7 @@ async def run_intent_classifier(
 			classification_method = "generalist"
 		emit("intent_resolved", intent=intent, confidence=confidence, method=classification_method)
 		if on_status:
-			on_status(intent.replace("_", " ").title())
+			on_status(intent)
 		response = await route(
 			intent, user_input, on_token=on_token, voice_mode=voice_mode,
 			mode=mode, reply_length=reply_length,

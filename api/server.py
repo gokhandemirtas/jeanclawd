@@ -205,7 +205,7 @@ async def handle_query_ws(request: web.Request) -> web.WebSocketResponse:
 
 	Client sends: {"query": "..."}
 	Server pushes:
-	  {"stage": "status",     "message": "Checking weather"}   — intent resolved
+	  {"stage": "status",     "operation": "WEATHER"}           — intent resolved (enum, see IntentLiteral; "VISION" for image queries)
 	  {"stage": "text_chunk", "text":    "..."}                 — streaming token
 	  {"stage": "done",       "text":    "..."}                 — final answer
 	  {"stage": "error",      "error":   "..."}                 — failure
@@ -243,8 +243,8 @@ async def handle_query_ws(request: web.Request) -> web.WebSocketResponse:
 
 	queue: asyncio.Queue = asyncio.Queue()
 
-	def on_status(message: str) -> None:
-		queue.put_nowait({"stage": "status", "message": message})
+	def on_status(operation: str) -> None:
+		queue.put_nowait({"stage": "status", "operation": operation})
 
 	def on_token(token: str) -> None:
 		queue.put_nowait({"stage": "text_chunk", "text": token})
@@ -254,7 +254,7 @@ async def handle_query_ws(request: web.Request) -> web.WebSocketResponse:
 			from agents.intent_classifier import run_intent_classifier
 			if image:
 				from skills.vision import handle_vision
-				on_status("Looking at your image")
+				on_status("VISION")
 				description = await handle_vision(
 					_decode_image(image),
 					prompt=query.removeprefix("/vision").strip() or None,

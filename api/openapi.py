@@ -144,9 +144,14 @@ def build_spec() -> dict:
 					"summary": "Streaming text query (WebSocket)",
 					"description": (
 						"Upgrade to WebSocket. Send a single JSON frame:\n"
-						"`{\"query\": \"...\", \"image\": \"<base64 optional>\"}`\n\n"
+						"`{\"query\": \"...\", \"image\": \"<base64 optional>\", "
+						"\"mode\": \"conversation|creative|plan\", "
+						"\"reply_length\": \"brief|standard|detailed\"}`\n\n"
 						"Server streams frames:\n"
-						"- `{\"stage\": \"status\", \"message\": \"...\"}` — progress update\n"
+						"- `{\"stage\": \"status\", \"operation\": \"<INTENT_ENUM>\"}` — routing decision; "
+						"enum values: CHAT HOME_CONTROL WEATHER FINANCE_STOCKS TRANSPORTATION REMINDER "
+						"NEWSFEED INFORMATION_QUERY NOTES SEARCH SEAR SPOTIFY PLANNER NUTRITION "
+						"INTROSPECTION VISION\n"
 						"- `{\"stage\": \"text_chunk\", \"text\": \"...\"}` — partial token\n"
 						"- `{\"stage\": \"done\", \"text\": \"...\"}` — final answer\n"
 						"- `{\"stage\": \"error\", \"error\": \"...\"}` — failure"
