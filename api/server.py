@@ -14,6 +14,8 @@ Endpoints:
   GET  /plans              — list saved planner plans
   GET  /notes              — list all notes from MongoDB
   GET  /reminders          — list reminders from MongoDB
+  GET  /researches         — list saved deep-research markdown files
+  GET  /researches/{id}    — return a single deep-research file by slug id
   GET  /openapi.json       — OpenAPI 3.0 spec (generated from skills registry)
   GET  /docs               — Swagger UI
 """
@@ -26,6 +28,7 @@ import tempfile
 import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from aiohttp import WSMsgType, web
 from dotenv import load_dotenv
@@ -687,6 +690,47 @@ async def handle_reminders(request: web.Request) -> web.Response:
 	)
 
 
+_RESEARCH_DIR = Path(__file__).resolve().parent.parent / "deep-research"
+
+
+def _parse_research_header(path: Path) -> dict:
+	"""Extract id, title, and created_at from a research markdown file header."""
+	title = path.stem.replace("-", " ").title()
+	created_at = None
+	try:
+		with path.open(encoding="utf-8") as fh:
+			for line in fh:
+				line = line.rstrip()
+				if line.startswith("# "):
+					title = line[2:].strip()
+				elif line.startswith("- Generated: "):
+					created_at = line.removeprefix("- Generated: ").strip()
+				elif line.startswith("## "):
+					break
+	except OSError:
+		pass
+	return {"id": path.stem, "title": title, "created_at": created_at}
+
+
+async def handle_researches(request: web.Request) -> web.Response:
+	if not _RESEARCH_DIR.exists():
+		return web.json_response({"researches": []})
+	files = sorted(_RESEARCH_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
+	return web.json_response({"researches": [_parse_research_header(f) for f in files]})
+
+
+async def handle_research_detail(request: web.Request) -> web.Response:
+	research_id = request.match_info["id"]
+	if not research_id or "/" in research_id or research_id.startswith("."):
+		raise web.HTTPBadRequest(reason="Invalid research id")
+	path = (_RESEARCH_DIR / f"{research_id}.md").resolve()
+	if not path.is_relative_to(_RESEARCH_DIR) or not path.exists():
+		raise web.HTTPNotFound()
+	content = path.read_text(encoding="utf-8")
+	header = _parse_research_header(path)
+	return web.json_response({"id": header["id"], "title": header["title"], "created_at": header["created_at"], "content": content})
+
+
 async def handle_tts_voices(request: web.Request) -> web.Response:
 	from voicebox.client import active_voice_id, voice_ids
 
@@ -851,6 +895,8 @@ def create_app() -> web.Application:
 	app.router.add_get("/plans", handle_plans)
 	app.router.add_get("/notes", handle_notes)
 	app.router.add_get("/reminders", handle_reminders)
+	app.router.add_get("/researches", handle_researches)
+	app.router.add_get("/researches/{id}", handle_research_detail)
 	app.router.add_get("/sessions", handle_sessions)
 	app.router.add_post("/sessions", handle_session_create)
 	app.router.add_post("/sessions/{session_id}/resume", handle_session_resume)
