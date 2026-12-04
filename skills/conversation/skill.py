@@ -278,10 +278,11 @@ async def resolve_query(user_input: str) -> str:
 		]
 	)
 	rewritten = _strip_think(response.content).strip()
-	# Discard rewrites that are longer than 3x the original or unchanged — likely hallucinated or useless
+	# Discard rewrites that are the sentinel "UNCHANGED", identical to the
+	# original, or longer than 3x the original — likely hallucinated or useless.
 	if (
 		rewritten
-		and rewritten.lower() != user_input.lower()
+		and rewritten.lower() not in ("unchanged", user_input.lower())
 		and len(rewritten) <= len(user_input) * 3
 	):
 		logger.debug(f"[query] '{user_input}' → '{rewritten}'")
