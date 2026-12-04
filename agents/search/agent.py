@@ -158,6 +158,15 @@ def _is_shopping_request(query: str) -> bool:
 	)
 
 
+async def _run_deep_research_background(query: str, topic: str) -> None:
+	try:
+		await deep_research(original_query=query, topic=topic)
+	except asyncio.CancelledError:
+		pass
+	except Exception as exc:
+		logger.error(f"[search] Background deep research failed: {exc}")
+
+
 async def run_search(query: str) -> str:
 	from skills.conversation.skill import get_current_topic
 
@@ -169,11 +178,13 @@ async def run_search(query: str) -> str:
 	topic = topic_hint if hint and _SEARCH_REDIRECTS.fullmatch(query.strip()) else _extract_topic(query, hint)
 
 	if _is_deep_research(query) or _is_shopping_request(query):
-		logger.debug(f"[search] Deep research mode for '{topic}'")
-		answer, references = await deep_research(original_query=query, topic=topic)
-		if references:
-			logger.debug(f"[search] {len(references)} reference(s) collected")
-		return answer
+		from agents.search.deep_research import get_active_research
+		active = get_active_research()
+		if active:
+			return f"A deep research on '{active['topic']}' is already running. Please wait for it to complete or cancel it first."
+		logger.debug(f"[search] Deep research mode for '{topic}' — detaching as background task")
+		asyncio.create_task(_run_deep_research_background(query, topic))
+		return f"Deep research on '{topic}' has started in the background. I'll notify you when the report is ready."
 
 	# Explicit SEARCH requests should use live web results first. Wikipedia remains
 	# a useful fallback when the web providers return nothing.

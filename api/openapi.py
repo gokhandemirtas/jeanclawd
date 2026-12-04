@@ -168,7 +168,7 @@ def build_spec() -> dict:
 						"NEWSFEED INFORMATION_QUERY NOTES SEARCH SEAR SPOTIFY PLANNER NUTRITION "
 						"INTROSPECTION VISION\n"
 						"- `{\"stage\": \"text_chunk\", \"text\": \"...\"}` — partial token\n"
-						"- `{\"stage\": \"done\", \"text\": \"...\"}` — final answer\n"
+						"- `{\"stage\": \"done\", \"text\": \"...\"}` — final answer; for deep research queries this is an acknowledgement only — the actual report arrives via `research.completed` on `/events/ws`\n"
 						"- `{\"stage\": \"error\", \"error\": \"...\"}` — failure"
 					),
 					"responses": {"101": {"description": "Switching Protocols"}},
