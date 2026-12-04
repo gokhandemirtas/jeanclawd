@@ -14,8 +14,9 @@ Endpoints:
   GET  /plans              — list saved planner plans
   GET  /notes              — list all notes from MongoDB
   GET  /reminders          — list reminders from MongoDB
-  GET  /researches         — list saved deep-research markdown files
-  GET  /researches/{id}    — return a single deep-research file by slug id
+  GET    /researches         — list saved deep-research files; pending item if one is running
+  GET    /researches/{id}    — return a single deep-research file by slug id
+  DELETE /researches/active  — cancel the in-progress deep research
   GET  /openapi.json       — OpenAPI 3.0 spec (generated from skills registry)
   GET  /docs               — Swagger UI
 """
@@ -713,10 +714,21 @@ def _parse_research_header(path: Path) -> dict:
 
 
 async def handle_researches(request: web.Request) -> web.Response:
-	if not _RESEARCH_DIR.exists():
-		return web.json_response({"researches": []})
-	files = sorted(_RESEARCH_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
-	return web.json_response({"researches": [_parse_research_header(f) for f in files]})
+	from agents.search.deep_research import get_active_research
+	items = []
+	active = get_active_research()
+	if active:
+		items.append({"id": None, "title": active["topic"], "created_at": None, "pending": True})
+	if _RESEARCH_DIR.exists():
+		files = sorted(_RESEARCH_DIR.glob("*.md"), key=lambda p: p.stat().st_mtime, reverse=True)
+		items.extend(_parse_research_header(f) for f in files)
+	return web.json_response({"researches": items})
+
+
+async def handle_research_cancel(request: web.Request) -> web.Response:
+	from agents.search.deep_research import cancel_active_research
+	cancelled = cancel_active_research()
+	return web.json_response({"cancelled": cancelled})
 
 
 async def handle_research_detail(request: web.Request) -> web.Response:
@@ -897,6 +909,7 @@ def create_app() -> web.Application:
 	app.router.add_get("/reminders", handle_reminders)
 	app.router.add_get("/researches", handle_researches)
 	app.router.add_get("/researches/{id}", handle_research_detail)
+	app.router.add_delete("/researches/active", handle_research_cancel)
 	app.router.add_get("/sessions", handle_sessions)
 	app.router.add_post("/sessions", handle_session_create)
 	app.router.add_post("/sessions/{session_id}/resume", handle_session_resume)

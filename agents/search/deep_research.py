@@ -26,6 +26,24 @@ from utils.search import web_search
 MAX_STEPS = 10
 MIN_SEARCHES = 3
 
+_active_research_task: "asyncio.Task | None" = None
+_active_research_topic: str | None = None
+
+
+def get_active_research() -> dict | None:
+	"""Return {topic} if a deep research is currently running, else None."""
+	if _active_research_task and not _active_research_task.done():
+		return {"topic": _active_research_topic}
+	return None
+
+
+def cancel_active_research() -> bool:
+	"""Cancel the running deep research task. Returns True if one was cancelled."""
+	if _active_research_task and not _active_research_task.done():
+		_active_research_task.cancel()
+		return True
+	return False
+
 
 def _research_model() -> str:
 	"""Use the dedicated research model, while keeping existing setups usable."""
@@ -330,15 +348,16 @@ def _status(msg: str) -> None:
 		pass
 
 
-async def deep_research(original_query: str, topic: str) -> tuple[str, list[str]]:
-	t_total = time.time()
-	length_hint = _extract_length_hint(original_query)
-	observations: list[str] = []
-	report_observations: list[str] = []
-	searched_queries: set[str] = set()
-	references: list[str] = []
-	_status(f"Deep research started — topic: {topic}")
-
+async def _deep_research_loop(
+	original_query: str,
+	topic: str,
+	length_hint: str | None,
+	observations: list[str],
+	report_observations: list[str],
+	searched_queries: set[str],
+	references: list[str],
+	t_total: float,
+) -> tuple[str, list[str]]:
 	for step_num in range(1, MAX_STEPS + 1):
 		obs_text = (
 			"\n\n".join(f"Observation {i + 1}:\n{obs}" for i, obs in enumerate(observations))
@@ -438,3 +457,19 @@ async def deep_research(original_query: str, topic: str) -> tuple[str, list[str]
 		report_observations,
 		references,
 	)
+
+
+async def deep_research(original_query: str, topic: str) -> tuple[str, list[str]]:
+	global _active_research_task, _active_research_topic
+	_active_research_task = asyncio.current_task()
+	_active_research_topic = topic
+	t_total = time.time()
+	length_hint = _extract_length_hint(original_query)
+	_status(f"Deep research started — topic: {topic}")
+	try:
+		return await _deep_research_loop(
+			original_query, topic, length_hint, [], [], set(), [], t_total,
+		)
+	finally:
+		_active_research_task = None
+		_active_research_topic = None
