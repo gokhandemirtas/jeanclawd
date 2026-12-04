@@ -75,6 +75,16 @@ def build_spec() -> dict:
 			},
 			"required": ["id", "ask", "plan", "created_at"],
 		},
+		"ResearchItem": {
+			"type": "object",
+			"properties": {
+				"id": {"type": "string", "nullable": True, "description": "Slug filename; null when pending"},
+				"title": {"type": "string"},
+				"created_at": {"type": "string", "format": "date-time", "nullable": True},
+				"pending": {"type": "boolean", "description": "True when research is still in progress"},
+			},
+			"required": ["id", "title", "created_at"],
+		},
 	}
 
 	return {
@@ -146,7 +156,12 @@ def build_spec() -> dict:
 						"Upgrade to WebSocket. Send a single JSON frame:\n"
 						"`{\"query\": \"...\", \"image\": \"<base64 optional>\", "
 						"\"mode\": \"conversation|creative|plan\", "
-						"\"reply_length\": \"brief|standard|detailed\"}`\n\n"
+						"\"reply_length\": \"brief|standard|detailed\", "
+						"\"intent\": \"<cta_hint optional>\"}`\n\n"
+						"`intent` is an optional CTA hint from the mobile client (e.g. `plan_meal`, "
+						"`deep_dive`, `plan_journey`, `summarize`). It biases routing and shapes the "
+						"response without hard-mapping to a skill — the LLM interprets it as natural "
+						"language guidance.\n\n"
 						"Server streams frames:\n"
 						"- `{\"stage\": \"status\", \"operation\": \"<INTENT_ENUM>\"}` — routing decision; "
 						"enum values: CHAT HOME_CONTROL WEATHER FINANCE_STOCKS TRANSPORTATION REMINDER "
@@ -565,40 +580,6 @@ def build_spec() -> dict:
 					},
 				},
 			},
-			"/sessions/{session_id}/messages": {
-				"get": {
-					"summary": "Get messages for a session",
-					"parameters": [{"name": "session_id", "in": "path", "required": True, "schema": {"type": "string"}}],
-					"responses": {
-						"200": {
-							"description": "Message list",
-							"content": {
-								"application/json": {
-									"schema": {
-										"type": "object",
-										"properties": {
-											"session_id": {"type": "string"},
-											"messages": {
-												"type": "array",
-												"items": {
-													"type": "object",
-													"properties": {
-														"id": {"type": "string"},
-														"role_user": {"type": "string"},
-														"role_assistant": {"type": "string"},
-														"intent": {"type": "string", "nullable": True},
-														"created_at": {"type": "string", "format": "date-time"},
-													},
-												},
-											},
-										},
-									}
-								}
-							},
-						}
-					},
-				}
-			},
 			"/sessions/{session_id}/resume": {
 				"post": {
 					"summary": "Resume a session",
@@ -631,6 +612,109 @@ def build_spec() -> dict:
 						},
 						"400": _error_response("invalid session ID"),
 					},
+				}
+			},
+			"/sessions/{session_id}": {
+				"delete": {
+					"summary": "Delete a session",
+					"parameters": [{"name": "session_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {
+							"description": "Session deleted",
+							"content": {"application/json": {"example": {"deleted": True}}},
+						},
+						"404": _error_response("session not found"),
+					},
+				}
+			},
+			"/researches": {
+				"get": {
+					"summary": "List deep-research reports",
+					"description": (
+						"Returns saved research markdown files sorted newest-first. "
+						"If a research is currently running, the first item has `pending: true` and `id: null`."
+					),
+					"responses": {
+						"200": {
+							"description": "Research list",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"researches": {
+												"type": "array",
+												"items": {"$ref": "#/components/schemas/ResearchItem"},
+											}
+										},
+									},
+									"example": {
+										"researches": [
+											{"id": None, "title": "lobsters", "created_at": None, "pending": True},
+											{"id": "apple-inc-history", "title": "Deep Research: Apple Inc history", "created_at": "2026-10-13T20:52:38+00:00"},
+										]
+									},
+								}
+							},
+						}
+					},
+				}
+			},
+			"/researches/{id}": {
+				"get": {
+					"summary": "Get a deep-research report",
+					"parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}, "description": "Slug id from the list (e.g. apple-inc-history)"}],
+					"responses": {
+						"200": {
+							"description": "Research report",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"id": {"type": "string"},
+											"title": {"type": "string"},
+											"created_at": {"type": "string", "format": "date-time", "nullable": True},
+											"content": {"type": "string", "description": "Full markdown content"},
+										},
+									}
+								}
+							},
+						},
+						"404": _error_response("research not found"),
+					},
+				}
+			},
+			"/researches/active": {
+				"delete": {
+					"summary": "Cancel in-progress deep research",
+					"description": "Cancels the running deep research task. No file is written. Returns cancelled: false if none was running.",
+					"responses": {
+						"200": {
+							"description": "Cancellation result",
+							"content": {
+								"application/json": {
+									"example": {"cancelled": True},
+								}
+							},
+						}
+					},
+				}
+			},
+			"/events/ws": {
+				"get": {
+					"summary": "Event broadcast hub (WebSocket)",
+					"description": (
+						"Upgrade to WebSocket. No initial frame required — the server pushes events as they occur.\n\n"
+						"Event shape: `{\"type\": \"<domain>.<event>\", \"ts\": \"<iso8601>\", ...payload}`\n\n"
+						"Research events:\n"
+						"- `research.started` — `{topic}`\n"
+						"- `research.in_progress` — `{topic, message}` (one per step)\n"
+						"- `research.completed` — `{topic, id, title}` — use `id` to fetch the report\n"
+						"- `research.cancelled` — `{topic}`\n"
+						"- `research.error` — `{topic, message}`"
+					),
+					"responses": {"101": {"description": "Switching Protocols"}},
 				}
 			},
 		},
