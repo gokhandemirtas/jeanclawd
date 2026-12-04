@@ -17,6 +17,7 @@ Endpoints:
   GET    /researches         — list saved deep-research files; pending item if one is running
   GET    /researches/{id}    — return a single deep-research file by slug id
   DELETE /researches/active  — cancel the in-progress deep research
+  WS     /events/ws          — broadcast hub for long-running task events
   GET  /openapi.json       — OpenAPI 3.0 spec (generated from skills registry)
   GET  /docs               — Swagger UI
 """
@@ -731,6 +732,46 @@ async def handle_research_cancel(request: web.Request) -> web.Response:
 	return web.json_response({"cancelled": cancelled})
 
 
+async def handle_events_ws(request: web.Request) -> web.WebSocketResponse:
+	"""Broadcast hub — pushes server-side events to the client over WebSocket.
+
+	No initial handshake needed; the server pushes events as they occur.
+	Event shape: {"type": "<domain>.<event>", "ts": "<iso8601>", ...payload}
+	"""
+	from utils.event_hub import subscribe, unsubscribe
+
+	ws = web.WebSocketResponse()
+	await ws.prepare(request)
+	q = subscribe()
+
+	async def pump() -> None:
+		while True:
+			event = await q.get()
+			if ws.closed:
+				return
+			await ws.send_json(event)
+
+	async def watch_disconnect() -> None:
+		async for msg in ws:
+			if msg.type in (WSMsgType.CLOSE, WSMsgType.ERROR, WSMsgType.CLOSED):
+				break
+
+	pump_task = asyncio.create_task(pump())
+	watch_task = asyncio.create_task(watch_disconnect())
+	_, pending = await asyncio.wait([pump_task, watch_task], return_when=asyncio.FIRST_COMPLETED)
+	for task in pending:
+		task.cancel()
+		try:
+			await task
+		except asyncio.CancelledError:
+			pass
+
+	unsubscribe(q)
+	if not ws.closed:
+		await ws.close()
+	return ws
+
+
 async def handle_research_detail(request: web.Request) -> web.Response:
 	research_id = request.match_info["id"]
 	if not research_id or "/" in research_id or research_id.startswith("."):
@@ -910,6 +951,7 @@ def create_app() -> web.Application:
 	app.router.add_get("/researches", handle_researches)
 	app.router.add_get("/researches/{id}", handle_research_detail)
 	app.router.add_delete("/researches/active", handle_research_cancel)
+	app.router.add_get("/events/ws", handle_events_ws)
 	app.router.add_get("/sessions", handle_sessions)
 	app.router.add_post("/sessions", handle_session_create)
 	app.router.add_post("/sessions/{session_id}/resume", handle_session_resume)

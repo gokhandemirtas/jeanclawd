@@ -208,6 +208,13 @@ async def _complete_research(
 	from skills.conversation.skill import compact_after_deep_research
 
 	await compact_after_deep_research(topic, str(report_path))
+	from utils.event_hub import emit as _emit
+	_emit(
+		"research.completed",
+		id=report_path.stem,
+		title=f"Deep Research: {topic}",
+		topic=topic,
+	)
 	return (
 		f"Finished research, please check the final document at: deep-research/{report_path.name}",
 		references,
@@ -339,11 +346,16 @@ async def _synthesize(
 	return _split_long_paragraphs(_strip_reasoning(response.content))
 
 
-def _status(msg: str) -> None:
+def _status(msg: str, *, topic: str | None = None) -> None:
 	print(f"  ○ {msg}", flush=True)
 	try:
 		from utils.agent_state import add_step
 		add_step(msg)
+	except Exception:
+		pass
+	try:
+		from utils.event_hub import emit as _emit
+		_emit("research.in_progress", message=msg, topic=topic or _active_research_topic)
 	except Exception:
 		pass
 
@@ -465,11 +477,19 @@ async def deep_research(original_query: str, topic: str) -> tuple[str, list[str]
 	_active_research_topic = topic
 	t_total = time.time()
 	length_hint = _extract_length_hint(original_query)
+	from utils.event_hub import emit as _emit
+	_emit("research.started", topic=topic)
 	_status(f"Deep research started — topic: {topic}")
 	try:
 		return await _deep_research_loop(
 			original_query, topic, length_hint, [], [], set(), [], t_total,
 		)
+	except asyncio.CancelledError:
+		_emit("research.cancelled", topic=topic)
+		raise
+	except Exception as exc:
+		_emit("research.error", topic=topic, message=str(exc))
+		raise
 	finally:
 		_active_research_task = None
 		_active_research_topic = None
