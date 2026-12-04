@@ -695,6 +695,7 @@ async def handle_conversation(
 	voice_mode: bool = False,
 	reply_length: str = "standard",
 	mode: str = "conversation",
+	hint_intent: str | None = None,
 ) -> str:
 	"""Wrap a skill's raw output into natural language — stateless, no session memory.
 
@@ -718,6 +719,11 @@ async def handle_conversation(
 		)
 	if not voice_mode:
 		system_prompt += _REPLY_LENGTH_INSTRUCTIONS.get(reply_length, "")
+	if hint_intent:
+		system_prompt += (
+			f"\n\nThe user initiated this via the action '{hint_intent.replace('_', ' ')}'. "
+			"Let this shape the depth, structure, and framing of your response."
+		)
 
 	if on_token is not None:
 		llm = _get_llm(temperature=0.3, max_tokens=512 if voice_mode else 768)

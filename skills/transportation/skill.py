@@ -3,17 +3,34 @@ import os
 from typing import Literal
 
 from utils.log import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 from skills.transportation.ors_client import format_directions, geocode, get_directions
 from skills.transportation.prompts import TRANSPORTATION_INTENT_PROMPT
 from utils.llm_structured_output import generate_structured_output
 
+_UNKNOWN_SENTINEL = {"unknown", "n/a", "none", "unspecified", "not specified", "not provided"}
+
 
 class TransportationIntent(BaseModel):
     origin: str = "London"
     destination: str
-    mode: Literal["driving-car", "foot-walking", "cycling-regular", "public-transport"] = "public-transport"
+    mode: Literal["driving-car", "foot-walking", "cycling-regular"] = "driving-car"
+    public_transport_requested: bool = False
+
+    @field_validator("origin")
+    @classmethod
+    def origin_not_unknown(cls, v: str) -> str:
+        if v.strip().lower() in _UNKNOWN_SENTINEL:
+            return "London"
+        return v
+
+    @field_validator("destination")
+    @classmethod
+    def destination_not_unknown(cls, v: str) -> str:
+        if v.strip().lower() in _UNKNOWN_SENTINEL:
+            raise ValueError("Destination could not be determined from the query")
+        return v
 
 
 async def handle_transportation(query: str) -> str:
@@ -32,6 +49,12 @@ async def handle_transportation(query: str) -> str:
         return "I couldn't understand the origin and destination from your query. Please try rephrasing."
 
     logger.debug(f"Route: {intent.origin!r} → {intent.destination!r} via {intent.mode}")
+
+    if intent.public_transport_requested:
+        return (
+            "Public transport routing isn't currently available. "
+            "I can give you driving, walking, or cycling directions instead — just let me know which you'd prefer."
+        )
 
     try:
         origin_coords, dest_coords = await asyncio.gather(

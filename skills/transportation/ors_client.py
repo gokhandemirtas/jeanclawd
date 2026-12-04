@@ -1,4 +1,4 @@
-"""OpenRouteService client — geocoding and directions."""
+"""OpenRouteService client — geocoding (Nominatim) and directions (ORS)."""
 
 import os
 
@@ -6,7 +6,9 @@ from utils.log import logger
 
 from utils.http_client import HTTPClient
 
-_BASE = "https://api.openrouteservice.org"
+_ORS_BASE = "https://api.openrouteservice.org"
+_NOMINATIM_BASE = "https://nominatim.openstreetmap.org"
+_NOMINATIM_HEADERS = {"User-Agent": "jeanclawd/1.0 (gokhand@gmail.com)"}
 
 
 def _api_key() -> str:
@@ -17,17 +19,18 @@ def _api_key() -> str:
 
 
 async def geocode(location: str) -> tuple[float, float]:
-    """Return (longitude, latitude) for a place name."""
-    async with HTTPClient(base_url=_BASE) as client:
-        data = await client.get(
-            "/geocode/search",
-            params={"api_key": _api_key(), "text": location, "size": 1, "boundary.country": "GBR"},
+    """Return (longitude, latitude) for a place name via Nominatim."""
+    async with HTTPClient(base_url=_NOMINATIM_BASE) as client:
+        results = await client.get(
+            "/search",
+            params={"q": location, "format": "json", "limit": 1, "countrycodes": "gb"},
+            headers=_NOMINATIM_HEADERS,
         )
-    features = data.get("features", [])
-    if not features:
+    if not results:
         raise ValueError(f"Could not geocode: {location!r}")
-    lon, lat = features[0]["geometry"]["coordinates"]
-    label = features[0]["properties"].get("label", location)
+    lon = float(results[0]["lon"])
+    lat = float(results[0]["lat"])
+    label = results[0].get("display_name", location)
     logger.debug(f"Geocoded {location!r} → {label} ({lon}, {lat})")
     return lon, lat
 
@@ -40,7 +43,7 @@ async def get_directions(
     """Return raw ORS directions response for the given mode."""
     payload = {"coordinates": [list(origin), list(destination)]}
     logger.debug(f"ORS request: mode={mode}, payload={payload}")
-    async with HTTPClient(base_url=_BASE) as client:
+    async with HTTPClient(base_url=_ORS_BASE) as client:
         return await client.post(
             f"/v2/directions/{mode}/json",
             json=payload,

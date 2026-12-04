@@ -155,7 +155,7 @@ def _is_declarative_assistant_statement(query: str) -> bool:
 
 
 def _route_sync(
-	query: str, history: list[tuple[str, str]]
+	query: str, history: list[tuple[str, str]], hint: str | None = None
 ) -> tuple[IntentLiteral, float]:
 	lines = []
 	# The caller may provide one bounded session-summary entry followed by the
@@ -171,6 +171,8 @@ def _route_sync(
 		lines.append(f"Assistant: {assistant_msg[:600]}")
 	context = "\n".join(lines)
 	content = f"{context}\n\nUser: {query}" if context else query
+	if hint:
+		content += f"\n[Client action hint: {hint.replace('_', ' ')}]"
 
 	messages = [
 		{"role": "system", "content": _ROUTER_PROMPT},
@@ -184,7 +186,7 @@ def _route_sync(
 
 
 async def generalist_route(
-	query: str, history: list[tuple[str, str]]
+	query: str, history: list[tuple[str, str]], hint: str | None = None
 ) -> tuple[IntentLiteral, float]:
 	"""Route a query using the generalist model with conversation history.
 
@@ -211,7 +213,7 @@ async def generalist_route(
 		# We still let the model route the query normally; the prompt instructs it
 		# to use CHAT when introspection output is in history. But we clamp any
 		# INTROSPECTION decision to CHAT here as a hard backstop.
-		intent, confidence = await asyncio.to_thread(_route_sync, query, history)
+		intent, confidence = await asyncio.to_thread(_route_sync, query, history, hint)
 		if intent == "INTROSPECTION":
 			logger.debug("[router] INTROSPECTION → CHAT (session cache hit)")
 			return "CHAT", 1.0
@@ -219,7 +221,7 @@ async def generalist_route(
 
 	t = time.time()
 	try:
-		intent, confidence = await asyncio.to_thread(_route_sync, query, history)
+		intent, confidence = await asyncio.to_thread(_route_sync, query, history, hint)
 		logger.debug(
 			f"[router] {intent} (confidence={confidence:.2f}, {time.time() - t:.2f}s)"
 		)

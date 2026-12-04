@@ -15,6 +15,7 @@ async def run_intent_classifier(
 	voice_mode: bool = False,
 	mode: str = "conversation",
 	reply_length: str = "standard",
+	hint_intent: str | None = None,
 ) -> str:
 	from utils.inference_gate import foreground_inference
 	from utils.observability import emit
@@ -43,7 +44,8 @@ async def run_intent_classifier(
 		else:
 			from agents.generalist.router import generalist_route
 			intent, confidence = await generalist_route(
-				user_input, get_recent_history(n=3, include_summary=True)
+				user_input, get_recent_history(n=3, include_summary=True),
+				hint=hint_intent,
 			)
 			if confidence < 0.75 and intent != "CHAT":
 				intent = "CHAT"
@@ -53,7 +55,7 @@ async def run_intent_classifier(
 			on_status(intent)
 		response = await route(
 			intent, user_input, on_token=on_token, voice_mode=voice_mode,
-			mode=mode, reply_length=reply_length,
+			mode=mode, reply_length=reply_length, hint_intent=hint_intent,
 		)
 
 	from utils.langmem_service import record_interaction

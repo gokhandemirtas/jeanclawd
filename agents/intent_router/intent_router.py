@@ -51,6 +51,7 @@ async def route(
 	voice_mode: bool = False,
 	mode: str = "conversation",
 	reply_length: str = "standard",
+	hint_intent: str | None = None,
 ) -> str:
 	from skills.conversation.skill import (
 		_safe_extract_topic,
@@ -101,7 +102,7 @@ async def route(
 		conversation_on_token = None if intent == "SEAR" else on_token
 		final = await handle_conversation(
 			user_input, result, on_token=conversation_on_token, voice_mode=voice_mode,
-			reply_length=reply_length, mode=mode,
+			reply_length=reply_length, mode=mode, hint_intent=hint_intent,
 		)
 		if intent == "SEAR":
 			valid_ids: set[str] = set()

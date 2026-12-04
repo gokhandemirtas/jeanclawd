@@ -86,9 +86,29 @@ def get_last_conversation_gap_seconds() -> float | None:
 
 
 async def list_sessions(*, user_id: str = "default", limit: int = 20) -> list:
-	from db.schemas import Session
+	from db.schemas import Interaction, Session
 
-	return await Session.find(Session.user_id == user_id).sort("-last_active_at").limit(limit).to_list()
+	sessions = await Session.find(Session.user_id == user_id).sort("-last_active_at").to_list()
+
+	async def _has_messages(session: Session) -> bool:
+		count = await Interaction.find(
+			Interaction.session_id == str(session.session_id),
+			Interaction.user_id == user_id,
+		).count()
+		return count > 0
+
+	results = await asyncio.gather(*(_has_messages(s) for s in sessions))
+
+	empty_ids = {
+		s.session_id
+		for s, has in zip(sessions, results)
+		if not has and s.session_id != _active_session_id
+	}
+	if empty_ids:
+		from beanie.operators import In
+		await Session.find(In(Session.session_id, list(empty_ids))).delete()
+
+	return [s for s, has in zip(sessions, results) if has][:limit]
 
 
 async def close_session(session_id: str | UUID | None = None) -> None:
