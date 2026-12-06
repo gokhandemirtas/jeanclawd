@@ -24,16 +24,22 @@ async def run_intent_classifier(
 		from skills.conversation.skill import consume_pending_intent, get_recent_history, resolve_query
 		user_input = await resolve_query(user_input)
 
-		from utils.url_extractor import extract_urls, fetch_url
+		from utils.url_extractor import URL_CONTENT_MAX_CHARS, compact_url_content, extract_urls, fetch_url
 		urls = extract_urls(user_input)
 		if urls:
 			if on_status:
 				on_status("URL_FETCH")
 			url = urls[0]
 			title, content = await fetch_url(url)
+			if len(content) > URL_CONTENT_MAX_CHARS:
+				if on_status:
+					on_status("COMPACTING")
+				content = await compact_url_content(content, url, title)
+				logger.debug(f"[url] compacted {url!r} → {len(content)} chars")
+			else:
+				logger.debug(f"[url] fetched {url!r} — {len(content)} chars")
 			from skills.conversation.skill import set_active_url_context
 			set_active_url_context(url, title, content)
-			logger.debug(f"[url] fetched {url!r} — {len(content)} chars")
 
 		shortcut = _explicit_command_classify(user_input)
 		pending = consume_pending_intent()
