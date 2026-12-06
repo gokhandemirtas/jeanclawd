@@ -683,6 +683,14 @@ def _fit_context_to_budget(
 def _chat_context_sections(research_context: str = "") -> list[str]:
 	"""Build non-overlapping context sections in oldest-to-newest order."""
 	sections: list[str] = []
+	if _active_url_content:
+		url_header = f"URL: {_active_url}"
+		if _active_url_title:
+			url_header += f"\nTitle: {_active_url_title}"
+		sections.append(
+			f"## Fetched web page\n{url_header}\n\n{_active_url_content}\n"
+			"Answer questions using this page content. Do NOT reproduce it verbatim — synthesise naturally."
+		)
 	if research_context:
 		sections.append(
 			"## Grounded findings from the latest research report\n"
@@ -947,6 +955,12 @@ async def handle_chat(
 	if should_use_reasoning(query, recent_history):
 		logger.info("[CHAT] Using ReAct reasoning engine")
 		context_lines = []
+		if _active_url_content:
+			url_header = f"URL: {_active_url}"
+			if _active_url_title:
+				url_header += f" — {_active_url_title}"
+			context_lines.append(f"Fetched web page ({url_header}):")
+			context_lines.append(_active_url_content)
 		if research_context:
 			context_lines.append("Grounded findings from the latest research report:")
 			context_lines.append(research_context)
