@@ -23,6 +23,18 @@ async def run_intent_classifier(
 	async with foreground_inference():
 		from skills.conversation.skill import consume_pending_intent, get_recent_history, resolve_query
 		user_input = await resolve_query(user_input)
+
+		from utils.url_extractor import extract_urls, fetch_url
+		urls = extract_urls(user_input)
+		if urls:
+			if on_status:
+				on_status("URL_FETCH")
+			url = urls[0]
+			title, content = await fetch_url(url)
+			from skills.conversation.skill import set_active_url_context
+			set_active_url_context(url, title, content)
+			logger.debug(f"[url] fetched {url!r} — {len(content)} chars")
+
 		shortcut = _explicit_command_classify(user_input)
 		pending = consume_pending_intent()
 		if shortcut:

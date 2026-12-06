@@ -149,6 +149,9 @@ async def _safe_extract_topic(query: str, answer: str) -> None:
 # Tracks the active conversation topic so the intent classifier can resolve follow-ups.
 _current_topic: str | None = None
 _last_research_report_path: str | None = None
+_active_url: str | None = None
+_active_url_title: str | None = None
+_active_url_content: str | None = None
 
 # Durable memories are deliberately treated as occasional supporting context,
 # not as a second personality layer. These can be tuned without code changes.
@@ -292,6 +295,25 @@ async def resolve_query(user_input: str) -> str:
 
 def get_current_topic() -> str | None:
 	return _current_topic
+
+
+def set_active_url_context(url: str, title: str, content: str) -> None:
+	global _active_url, _active_url_title, _active_url_content
+	_active_url = url
+	_active_url_title = title
+	_active_url_content = content
+
+
+def clear_active_url_context() -> None:
+	global _active_url, _active_url_title, _active_url_content
+	_active_url = None
+	_active_url_title = None
+	_active_url_content = None
+
+
+def get_active_url_context() -> tuple[str | None, str | None, str | None]:
+	"""Return (url, title, content) of the currently loaded page, or (None, None, None)."""
+	return _active_url, _active_url_title, _active_url_content
 
 
 # Used when wrapping a skill's raw data output into natural language.
@@ -497,13 +519,17 @@ def restore_session_context(
 		_last_research_report_path, \
 		_pending_intent, \
 		_pending_intent_expires_at, \
-		_memory_turn
+		_memory_turn, \
+		_active_url, _active_url_title, _active_url_content
 	_rolling_summary = _bounded_summary(summary)
 	_current_topic = current_topic
 	_last_research_report_path = last_research_report
 	_pending_intent = None
 	_pending_intent_expires_at = None
 	_memory_turn = 0
+	_active_url = None
+	_active_url_title = None
+	_active_url_content = None
 	_recent_memory_turns.clear()
 	_history.clear()
 	from agents.generalist.router import reset_introspection_state
@@ -720,6 +746,15 @@ async def handle_conversation(
 		)
 	if not voice_mode:
 		system_prompt += _REPLY_LENGTH_INSTRUCTIONS.get(reply_length, "")
+	if _active_url_content:
+		url_header = f"URL: {_active_url}"
+		if _active_url_title:
+			url_header += f"\nTitle: {_active_url_title}"
+		system_prompt += (
+			f"\n\nThe following web page has been fetched and is available as reference material. "
+			f"Use it to answer the user's question. Do NOT reproduce the raw content — synthesise and answer naturally.\n\n"
+			f"{url_header}\n\n{_active_url_content}"
+		)
 	if hint_intent:
 		system_prompt += (
 			f"\n\nThe user initiated this via the action '{hint_intent.replace('_', ' ')}'. "
