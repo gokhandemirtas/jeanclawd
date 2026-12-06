@@ -9,20 +9,31 @@ import re
 import httpx
 
 _URL_RE = re.compile(r"https?://[^\s<>\"')\]]+")
+_THINK_RE = re.compile(r"<\|?think(?:ing)?\|?>.*?</\|?think(?:ing)?\|?>", re.DOTALL | re.IGNORECASE)
+_CHANNEL_MARKER = "<|message|>"
 
-# Raw fetch ceiling — how much raw HTML text to extract before any compaction.
-# Set higher than URL_CONTENT_MAX_CHARS so there is always material to compact.
+# Raw fetch ceiling — always higher than the compaction target so there is
+# enough material for the LLM to summarise from.
 _RAW_FETCH_CHARS = 20_000
 
 # Maximum chars of URL content kept in the conversation context per turn.
-# Scale this to roughly 10% of your model's context window in characters
-# (e.g. 128k-token model ≈ 512k chars → ~50k; 8k-token model ≈ 32k chars → ~3k).
-# Defaults to 5000, which is safe for most 8–32k context models.
-URL_CONTENT_MAX_CHARS: int = int(os.environ.get("URL_CONTENT_MAX_CHARS", "5_000"))
+# Scale to ~10% of your model's context window in characters:
+#   8k-token model  (~32k chars)  → 3000
+#   32k-token model (~128k chars) → 8000
+#   128k-token model (~512k chars) → 20000
+URL_CONTENT_MAX_CHARS: int = int(os.environ.get("URL_CONTENT_MAX_CHARS", "5000"))
 
 
 def extract_urls(text: str) -> list[str]:
     return _URL_RE.findall(text)
+
+
+def _strip_model_artifacts(text: str) -> str:
+    """Remove thinking blocks and channel markers that some models emit."""
+    text = _THINK_RE.sub("", text)
+    if _CHANNEL_MARKER in text:
+        text = text.rsplit(_CHANNEL_MARKER, 1)[-1]
+    return text.strip()
 
 
 def _fetch_page_sync(url: str) -> tuple[str, str]:
@@ -50,8 +61,8 @@ def _fetch_page_sync(url: str) -> tuple[str, str]:
 
 def _compact_sync(content: str, url: str, title: str, target_chars: int) -> str:
     """LLM-summarise page content down to target_chars. Runs in a thread."""
-    from utils.llm_structured_output import generate_structured_output
     from pydantic import BaseModel
+    from utils.llm_structured_output import generate_structured_output
 
     class _Summary(BaseModel):
         summary: str
@@ -71,9 +82,8 @@ def _compact_sync(content: str, url: str, title: str, target_chars: int) -> str:
             pydantic_model=_Summary,
             max_tokens=max(256, target_chars // 4),
         )
-        return result.summary
+        return _strip_model_artifacts(result.summary)
     except Exception:
-        # Fallback: hard-truncate rather than fail entirely
         return content[:target_chars]
 
 

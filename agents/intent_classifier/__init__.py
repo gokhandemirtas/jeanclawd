@@ -40,6 +40,12 @@ async def run_intent_classifier(
 				logger.debug(f"[url] fetched {url!r} — {len(content)} chars")
 			from skills.conversation.skill import set_active_url_context
 			set_active_url_context(url, title, content)
+			# Strip the URL from the query so it doesn't pollute classification or
+			# get used as a search query. If nothing remains the user just pasted a
+			# bare URL — treat it as an implicit summarise request.
+			user_input = url_stripped = user_input.replace(url, "").strip()
+			if not url_stripped:
+				user_input = "summarize this page"
 
 		shortcut = _explicit_command_classify(user_input)
 		pending = consume_pending_intent()
