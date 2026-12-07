@@ -482,6 +482,16 @@ def build_spec() -> dict:
 					},
 				}
 			},
+			"/plans/{id}": {
+				"delete": {
+					"summary": "Delete a plan",
+					"parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {"description": "Deleted", "content": {"application/json": {"example": {"deleted": True}}}},
+						"404": _error_response("plan not found"),
+					},
+				}
+			},
 			"/notes": {
 				"get": {
 					"summary": "List all notes",
@@ -495,6 +505,16 @@ def build_spec() -> dict:
 								}
 							},
 						}
+					},
+				}
+			},
+			"/notes/{id}": {
+				"delete": {
+					"summary": "Delete a note",
+					"parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {"description": "Deleted", "content": {"application/json": {"example": {"deleted": True}}}},
+						"404": _error_response("note not found"),
 					},
 				}
 			},
@@ -519,6 +539,16 @@ def build_spec() -> dict:
 								}
 							},
 						}
+					},
+				}
+			},
+			"/reminders/{id}": {
+				"delete": {
+					"summary": "Delete a reminder",
+					"parameters": [{"name": "id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"responses": {
+						"200": {"description": "Deleted", "content": {"application/json": {"example": {"deleted": True}}}},
+						"404": _error_response("reminder not found"),
 					},
 				}
 			},

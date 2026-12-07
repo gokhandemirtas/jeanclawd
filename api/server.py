@@ -549,6 +549,51 @@ async def handle_plans(request: web.Request) -> web.Response:
 	)
 
 
+async def handle_plan_delete(request: web.Request) -> web.Response:
+	from beanie import PydanticObjectId
+	from db.schemas import Plans
+
+	try:
+		plan_id = PydanticObjectId(request.match_info["id"])
+	except Exception:
+		raise web.HTTPBadRequest(reason="Invalid plan id")
+	plan = await Plans.get(plan_id)
+	if plan is None:
+		raise web.HTTPNotFound()
+	await plan.delete()
+	return web.json_response({"deleted": True})
+
+
+async def handle_note_delete(request: web.Request) -> web.Response:
+	from beanie import PydanticObjectId
+	from db.schemas import Note
+
+	try:
+		note_id = PydanticObjectId(request.match_info["id"])
+	except Exception:
+		raise web.HTTPBadRequest(reason="Invalid note id")
+	note = await Note.get(note_id)
+	if note is None:
+		raise web.HTTPNotFound()
+	await note.delete()
+	return web.json_response({"deleted": True})
+
+
+async def handle_reminder_delete(request: web.Request) -> web.Response:
+	from beanie import PydanticObjectId
+	from db.schemas import Reminders
+
+	try:
+		reminder_id = PydanticObjectId(request.match_info["id"])
+	except Exception:
+		raise web.HTTPBadRequest(reason="Invalid reminder id")
+	reminder = await Reminders.get(reminder_id)
+	if reminder is None:
+		raise web.HTTPNotFound()
+	await reminder.delete()
+	return web.json_response({"deleted": True})
+
+
 async def handle_sessions(request: web.Request) -> web.Response:
 	from utils.session_service import list_sessions
 
@@ -946,8 +991,11 @@ def create_app() -> web.Application:
 	app.router.add_get("/voice/{job_id}", handle_voice_result)
 	app.router.add_delete("/voice/{job_id}", handle_voice_cancel)
 	app.router.add_get("/plans", handle_plans)
+	app.router.add_delete("/plans/{id}", handle_plan_delete)
 	app.router.add_get("/notes", handle_notes)
+	app.router.add_delete("/notes/{id}", handle_note_delete)
 	app.router.add_get("/reminders", handle_reminders)
+	app.router.add_delete("/reminders/{id}", handle_reminder_delete)
 	app.router.add_get("/researches", handle_researches)
 	app.router.add_get("/researches/{id}", handle_research_detail)
 	app.router.add_delete("/researches/active", handle_research_cancel)
