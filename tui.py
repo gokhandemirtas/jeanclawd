@@ -53,6 +53,8 @@ from textual.worker import Worker
 
 load_dotenv()
 
+from tui_users import CSS as _USERS_CSS, UsersTabPane  # noqa: E402
+
 # ── constants ──────────────────────────────────────────────────────────────────
 
 LOG_FILE = Path(__file__).parent / "logs" / "app.log"
@@ -405,7 +407,7 @@ class TuiApp(App):
     TITLE = "jeanclawd"
     SUB_TITLE = "personal AI"
 
-    CSS = """
+    CSS = _USERS_CSS + """
     Screen {
         background: #0f111a;
         color: #f1f5f9;
@@ -800,6 +802,7 @@ class TuiApp(App):
                                 markup=True,
                                 wrap=True,
                             )
+            yield UsersTabPane("Users", id="tab-users")
             with TabPane("Monitor", id="tab-monitor"):
                 with Vertical(id="log-pane"):
                     with TabbedContent(initial="tab-logs", id="monitor-log-tabs"):
