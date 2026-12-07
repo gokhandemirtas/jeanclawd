@@ -6,6 +6,7 @@ from beanie import init_beanie
 from pymongo import AsyncMongoClient
 
 from db.schemas import (
+	APIKey,
 	Credentials,
 	HueConfiguration,
 	Interaction,
@@ -18,11 +19,13 @@ from db.schemas import (
 	ResearchDocument,
 	Session,
 	ServiceCredentials,
+	User,
 	UserSettings,
 	Weather,
 )
 
 collections = [
+	APIKey,
 	Credentials,
 	HueConfiguration,
 	Interaction,
@@ -35,6 +38,7 @@ collections = [
 	ResearchDocument,
 	Session,
 	ServiceCredentials,
+	User,
 	UserSettings,
 	Weather,
 ]

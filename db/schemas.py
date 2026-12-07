@@ -3,7 +3,7 @@ from typing import Literal
 from uuid import UUID
 
 from beanie import Document
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, EmailStr
 
 NoteCategory = Literal["read", "listen", "watch", "eat", "visit"]
 
@@ -170,4 +170,36 @@ class IntrospectionEmbedding(Document):
 		name = "IntrospectionEmbeddings"
 		indexes = [
 			[("filename", 1)],
+		]
+
+
+class User(Document):
+	"""Application user. Created by an admin; owns keys, sessions and all data."""
+
+	name: str
+	email: str
+	created_at: datetime = Field(default_factory=datetime.now)
+
+	class Settings:
+		name = "Users"
+		indexes = [
+			[("email", 1)],
+		]
+
+
+class APIKey(Document):
+	"""Per-device API key. The raw key is shown once; only its hash is stored."""
+
+	user_id: str
+	label: str
+	key_hash: str
+	key_prefix: str  # e.g. "jc_live_a8f3" — shown in listings so the user can identify the key
+	created_at: datetime = Field(default_factory=datetime.now)
+	last_used_at: datetime | None = None
+
+	class Settings:
+		name = "APIKeys"
+		indexes = [
+			[("key_hash", 1)],
+			[("user_id", 1)],
 		]

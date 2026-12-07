@@ -85,6 +85,35 @@ def build_spec() -> dict:
 			},
 			"required": ["id", "title", "created_at"],
 		},
+		"UserItem": {
+			"type": "object",
+			"properties": {
+				"user_id": {"type": "string"},
+				"name": {"type": "string"},
+				"email": {"type": "string", "format": "email"},
+			},
+			"required": ["user_id", "name", "email"],
+		},
+		"APIKeyItem": {
+			"type": "object",
+			"properties": {
+				"key_id": {"type": "string"},
+				"label": {"type": "string"},
+				"key_prefix": {"type": "string", "description": "First 12 chars of the key for identification"},
+				"created_at": {"type": "string", "format": "date-time"},
+				"last_used_at": {"type": "string", "format": "date-time", "nullable": True},
+			},
+			"required": ["key_id", "label", "key_prefix", "created_at"],
+		},
+		"NewKeyResponse": {
+			"type": "object",
+			"properties": {
+				"key_id": {"type": "string"},
+				"label": {"type": "string"},
+				"key": {"type": "string", "description": "Raw API key — shown once, store immediately"},
+			},
+			"required": ["key_id", "label", "key"],
+		},
 	}
 
 	return {
@@ -97,8 +126,11 @@ def build_spec() -> dict:
 				"## Available Skills\n\n"
 				f"{skills_table}\n\n"
 				"## Authentication\n\n"
-				"No application-level auth. Access is restricted to devices on the same "
-				"Tailscale network (WireGuard). Ensure Tailscale is connected before making requests."
+				"All endpoints (except `/health`, `/openapi.json`, `/docs`) require an API key.\n\n"
+				"Pass the key in the `Authorization` header:\n\n"
+				"```\nAuthorization: Bearer <api_key>\n```\n\n"
+				"For WebSocket upgrades that cannot set custom headers, use the `?token=<api_key>` query parameter.\n\n"
+				"Keys are prefixed `jc_`. Admin operations use the server's `ADMIN_KEY` environment variable."
 			),
 		},
 		"paths": {
@@ -749,6 +781,133 @@ def build_spec() -> dict:
 					"responses": {"101": {"description": "Switching Protocols"}},
 				}
 			},
+			"/users": {
+				"post": {
+					"summary": "Create a user (admin only)",
+					"requestBody": {
+						"required": True,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {
+										"name": {"type": "string"},
+										"email": {"type": "string", "format": "email"},
+									},
+									"required": ["name", "email"],
+								},
+								"example": {"name": "Gokhan", "email": "gokhand@gmail.com"},
+							}
+						},
+					},
+					"responses": {
+						"201": {
+							"description": "User created",
+							"content": {
+								"application/json": {"schema": {"$ref": "#/components/schemas/UserItem"}}
+							},
+						},
+						"401": _error_response("missing API key"),
+						"403": _error_response("admin key required"),
+						"409": _error_response("user with email already exists"),
+					},
+				}
+			},
+			"/users/{user_id}/keys": {
+				"post": {
+					"summary": "Issue a new API key for a user (admin only)",
+					"parameters": [{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}}],
+					"requestBody": {
+						"required": True,
+						"content": {
+							"application/json": {
+								"schema": {
+									"type": "object",
+									"properties": {"label": {"type": "string"}},
+								},
+								"example": {"label": "iPhone 16 Pro"},
+							}
+						},
+					},
+					"responses": {
+						"201": {
+							"description": "Key issued — raw key shown once",
+							"content": {
+								"application/json": {"schema": {"$ref": "#/components/schemas/NewKeyResponse"}}
+							},
+						},
+						"401": _error_response("missing API key"),
+						"403": _error_response("admin key required"),
+						"404": _error_response("user not found"),
+					},
+				}
+			},
+			"/users/{user_id}/keys/{key_id}": {
+				"delete": {
+					"summary": "Revoke an API key (admin only)",
+					"parameters": [
+						{"name": "user_id", "in": "path", "required": True, "schema": {"type": "string"}},
+						{"name": "key_id", "in": "path", "required": True, "schema": {"type": "string"}},
+					],
+					"responses": {
+						"200": {
+							"description": "Key revoked",
+							"content": {"application/json": {"example": {"deleted": "6a2b..."}}},
+						},
+						"401": _error_response("missing API key"),
+						"403": _error_response("admin key required"),
+						"404": _error_response("key not found"),
+					},
+				}
+			},
+			"/users/me": {
+				"get": {
+					"summary": "Get the authenticated user's profile",
+					"responses": {
+						"200": {
+							"description": "User profile",
+							"content": {
+								"application/json": {"schema": {"$ref": "#/components/schemas/UserItem"}}
+							},
+						},
+						"401": _error_response("invalid or missing API key"),
+					},
+				}
+			},
+			"/users/me/keys": {
+				"get": {
+					"summary": "List API keys for the authenticated user",
+					"responses": {
+						"200": {
+							"description": "Key list (raw key values never returned)",
+							"content": {
+								"application/json": {
+									"schema": {
+										"type": "object",
+										"properties": {
+											"keys": {
+												"type": "array",
+												"items": {"$ref": "#/components/schemas/APIKeyItem"},
+											}
+										},
+									}
+								}
+							},
+						},
+						"401": _error_response("invalid or missing API key"),
+					},
+				}
+			},
 		},
-		"components": {"schemas": schemas},
+		"components": {
+			"schemas": schemas,
+			"securitySchemes": {
+				"BearerAuth": {
+					"type": "http",
+					"scheme": "bearer",
+					"bearerFormat": "API key (jc_...)",
+				}
+			},
+		},
+		"security": [{"BearerAuth": []}],
 	}

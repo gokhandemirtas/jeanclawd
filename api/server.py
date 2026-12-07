@@ -916,6 +916,67 @@ async def handle_set_voice(request: web.Request) -> web.Response:
 	return web.json_response({"voice_id": voice_id})
 
 
+async def handle_create_user(request: web.Request) -> web.Response:
+	from utils.api_auth import create_user, require_admin
+
+	await require_admin(request)
+	data = await request.json()
+	name = (data.get("name") or "").strip()
+	email = (data.get("email") or "").strip()
+	if not name or not email:
+		return web.json_response({"error": "name and email are required"}, status=400)
+	try:
+		user = await create_user(name, email)
+	except ValueError as e:
+		return web.json_response({"error": str(e)}, status=409)
+	return web.json_response(user, status=201)
+
+
+async def handle_create_key(request: web.Request) -> web.Response:
+	from utils.api_auth import create_api_key, require_admin
+
+	await require_admin(request)
+	user_id = request.match_info["user_id"]
+	data = await request.json()
+	label = (data.get("label") or "").strip() or "default"
+	try:
+		key = await create_api_key(user_id, label)
+	except ValueError as e:
+		return web.json_response({"error": str(e)}, status=404)
+	return web.json_response(key, status=201)
+
+
+async def handle_delete_key(request: web.Request) -> web.Response:
+	from utils.api_auth import delete_key, require_admin
+
+	await require_admin(request)
+	key_id = request.match_info["key_id"]
+	deleted = await delete_key(key_id)
+	if not deleted:
+		return web.json_response({"error": "key not found"}, status=404)
+	return web.json_response({"deleted": key_id})
+
+
+async def handle_me(request: web.Request) -> web.Response:
+	from db.schemas import User
+	from beanie import PydanticObjectId
+	from utils.api_auth import require_user
+
+	user_id = await require_user(request)
+	user = await User.get(PydanticObjectId(user_id))
+	if not user:
+		return web.json_response({"error": "user not found"}, status=404)
+	return web.json_response({"user_id": str(user.id), "name": user.name, "email": user.email})
+
+
+async def handle_list_keys(request: web.Request) -> web.Response:
+	from utils.api_auth import list_keys, require_user
+
+	user_id = await require_user(request)
+	keys = await list_keys(user_id)
+	return web.json_response({"keys": keys})
+
+
 async def handle_health(request: web.Request) -> web.Response:
 	return web.json_response({"status": "ok"})
 
@@ -1005,6 +1066,11 @@ def create_app() -> web.Application:
 	app.router.add_post("/sessions/{session_id}/resume", handle_session_resume)
 	app.router.add_post("/sessions/{session_id}/close", handle_session_close)
 	app.router.add_delete("/sessions/{session_id}", handle_session_delete)
+	app.router.add_post("/users", handle_create_user)
+	app.router.add_post("/users/{user_id}/keys", handle_create_key)
+	app.router.add_delete("/users/{user_id}/keys/{key_id}", handle_delete_key)
+	app.router.add_get("/users/me", handle_me)
+	app.router.add_get("/users/me/keys", handle_list_keys)
 	app.router.add_get("/openapi.json", handle_openapi)
 	app.router.add_get("/docs", handle_docs)
 	return app
