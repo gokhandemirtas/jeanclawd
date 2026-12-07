@@ -170,6 +170,32 @@ def _process_voice_ws(
             os.remove(audio_in)
 
 
+async def _resolve_user_context(request: web.Request) -> None:
+	"""If a valid API key is present, set the active user in the conversation skill.
+
+	Silently skips unauthenticated requests (TUI, local curl) so they fall back
+	to the 'default' user_id without breaking anything.
+	"""
+	try:
+		from utils.api_auth import _extract_bearer, _hash_key
+		from db.schemas import APIKey, User
+		from beanie import PydanticObjectId
+
+		raw = _extract_bearer(request)
+		if not raw:
+			return
+		record = await APIKey.find_one(APIKey.key_hash == _hash_key(raw))
+		if not record:
+			return
+		user = await User.get(PydanticObjectId(record.user_id))
+		if not user:
+			return
+		from skills.conversation.skill import set_active_user
+		set_active_user(user.name, str(user.id))
+	except Exception:
+		pass
+
+
 def _decode_image(value: str) -> bytes:
 	"""Decode a base64 image or a data URL supplied by an API client."""
 	if "," in value and value.startswith("data:"):
@@ -178,6 +204,7 @@ def _decode_image(value: str) -> bytes:
 
 
 async def handle_query(request: web.Request) -> web.Response:
+	await _resolve_user_context(request)
 	data = await request.json()
 	query = data.get("query", "").strip()
 	if not query:
@@ -215,6 +242,7 @@ async def handle_query_ws(request: web.Request) -> web.WebSocketResponse:
 	  {"stage": "done",       "text":    "..."}                 — final answer
 	  {"stage": "error",      "error":   "..."}                 — failure
 	"""
+	await _resolve_user_context(request)
 	ws = web.WebSocketResponse()
 	await ws.prepare(request)
 

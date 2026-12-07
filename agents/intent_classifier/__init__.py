@@ -91,6 +91,7 @@ async def run_intent_classifier(
 		)
 
 	from utils.langmem_service import record_interaction
-	await record_interaction(user_input, response, intent=intent)
+	from skills.conversation.skill import get_active_user_id
+	await record_interaction(user_input, response, intent=intent, user_id=get_active_user_id())
 
 	return response

@@ -153,6 +153,22 @@ _active_url: str | None = None
 _active_url_title: str | None = None
 _active_url_content: str | None = None
 
+# Authenticated user identity — set from the API layer when a valid key is present.
+# Takes precedence over memory-derived name lookups everywhere in this module.
+_active_user_name: str | None = None
+_active_user_id: str | None = None
+
+
+def set_active_user(name: str, user_id: str) -> None:
+	global _active_user_name, _active_user_id
+	_active_user_name = name or None
+	_active_user_id = user_id or None
+
+
+def get_active_user_id() -> str:
+	"""Return the authenticated user_id, or 'default' for unauthenticated sessions."""
+	return _active_user_id or "default"
+
 # Durable memories are deliberately treated as occasional supporting context,
 # not as a second personality layer. These can be tuned without code changes.
 _MEMORY_MAX_ITEMS = max(1, int(os.getenv("MEMORY_MAX_ITEMS", "4")))
@@ -683,6 +699,8 @@ def _fit_context_to_budget(
 def _chat_context_sections(research_context: str = "") -> list[str]:
 	"""Build non-overlapping context sections in oldest-to-newest order."""
 	sections: list[str] = []
+	if _active_user_name:
+		sections.append(f"## Active user\nName: {_active_user_name}\nAddress them by name naturally — not on every turn, only when it flows.")
 	if _active_url_content:
 		url_header = f"URL: {_active_url}"
 		if _active_url_title:
@@ -829,7 +847,7 @@ async def _memory_context_for_query(query: str) -> str:
 			# Broad profile questions need the complete profile. The default
 			# compact budget can otherwise truncate relationship fields after a
 			# long likes/interests section.
-			context = await get_profile_context(limit=100)
+			context = await get_profile_context(user_id=get_active_user_id(), limit=100)
 			if context:
 				for fact in context.splitlines():
 					if fact.startswith("-"):
@@ -840,6 +858,7 @@ async def _memory_context_for_query(query: str) -> str:
 
 		candidates = await search_relevant_memories(
 			query,
+			user_id=get_active_user_id(),
 			limit=min(10, _MEMORY_MAX_ITEMS * 3),
 		)
 		memories = []
@@ -1058,7 +1077,7 @@ async def generate_greeting() -> str:
 		from utils.langmem_service import get_user_name
 		from utils.session_service import get_last_conversation_gap_seconds
 
-		user_name = await get_user_name()
+		user_name = _active_user_name or await get_user_name(get_active_user_id())
 		gap_seconds = get_last_conversation_gap_seconds()
 
 		name_instruction = (
