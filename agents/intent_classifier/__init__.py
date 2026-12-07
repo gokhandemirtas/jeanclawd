@@ -48,6 +48,14 @@ async def run_intent_classifier(
 				user_input = "summarize this page"
 
 		shortcut = _explicit_command_classify(user_input)
+		# _explicit_command_classify only checks startswith, so "can you do a deep
+		# research on X" falls through. Catch deep-research triggers anywhere in the
+		# query so explicit requests always route to SEARCH even with URL/research
+		# context active (which otherwise biases the generalist router toward CHAT).
+		if not shortcut:
+			from agents.search.agent import _is_deep_research
+			if _is_deep_research(user_input):
+				shortcut = "SEARCH"
 		pending = consume_pending_intent()
 		if shortcut:
 			if pending:
